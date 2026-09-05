@@ -45,12 +45,16 @@ spaceToProfile = {
     [3] = "Personal"
 }
 
+isApplyingProfile = false
+
 function applyToProfile(profileKey)
     local profile = profiles[profileKey] --[[ for wtv key you wanna put in, it will map it to the index
     corresponds to the profiles, so that would be School, Work, or Personal in this situation]]
     if profile == nil then
         return -- safely exit in case there is a fail
     end
+
+    isApplyingProfile = true
 
     hs.execute("/opt/homebrew/bin/dockutil --remove all --no-restart") --[[tells dockutil not to reload 
     the dock yet after this change. Since we're removing the whole dock rn and going to add in like the
@@ -59,18 +63,34 @@ function applyToProfile(profileKey)
     for i, appPath in ipairs(profile.apps) do
         hs.execute("/opt/homebrew/bin/dockutil --add '" .. appPath .. "' --no-restart")
     end
-
-    hs.execute("killall Dock")
+    hs.timer.doAfter(0.5, function()
+    local killOutput, killStatus = hs.execute("killall Dock")
+    print("Killall status: " .. tostring(killStatus) .. " | Output: " .. tostring(killOutput))
+    isApplyingProfile = false
+end)
 end
 
 spaceWatcher = hs.spaces.watcher.new(function()
-    local currentSpace = hs.spaces.focusedSpace()
-    local profileKey = spaceToProfile[currentSpace]
+    hs.timer.doAfter(0.3, function()
+        if isApplyingProfile then
+            print("Already applying a profile, skipping this switch")
+            return
+        end
 
-    if profileKey == nil then return end
-    applyToProfile(profileKey)
-    --[[*OLD CODE*--hs.alert.show("You are now on Space: " .. currentSpace) --[[ .. in Luna is the same as + in
-    Java only for concatenating though, + for arithmetic works the same.]]
+        local currentSpace = hs.spaces.focusedSpace()
+        local profileKey = spaceToProfile[currentSpace]
+
+        if profileKey == nil then
+            print("No profile mapped to this space")
+            return
+        end
+
+        print("Applying profile: " .. profileKey)
+        applyToProfile(profileKey)
+        print("Finished applying profile")
+        --[[*OLD CODE*--hs.alert.show("You are now on Space: " .. currentSpace) --[[ .. in Luna is the same as + in
+        Java only for concatenating though, + for arithmetic works the same.]]
+    end)
 end)
 
 spaceWatcher:start()
