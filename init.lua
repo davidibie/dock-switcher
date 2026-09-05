@@ -32,9 +32,9 @@ profiles = {
     },
     Personal = { name = "Personal",
              apps = {
-                "/Applications/YouTube.app/",
-                "/Applications/Disney+.app/",
-                "/Applications/Netflix.app/"
+                "/Users/david/Applications/YouTube.app/",
+                "/Users/david/Applications/Disney+.app/",
+                "/Users/david/Applications/Netflix.app/"
              }
     }
 }
