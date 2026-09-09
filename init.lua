@@ -19,7 +19,7 @@ profiles = {
     School = { name = "School",
              apps = {
                 "/Applications/Notability.app/",
-                "/Applications/Canvas.app/",
+                "/Applications/Microsoft PowerPoint.app/",
                 "/Applications/Visual Studio Code.app/"
              }
     },
