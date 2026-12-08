@@ -1,0 +1,26 @@
+{
+  "Personal" : {
+    "name" : "Personal",
+    "apps" : [
+      "\/Users\/david\/Applications\/YouTube.app\/",
+      "\/Users\/david\/Applications\/Disney+.app\/",
+      "\/Users\/david\/Applications\/Netflix.app\/"
+    ]
+  },
+  "Work" : {
+    "name" : "Work",
+    "apps" : [
+      "\/System\/Volumes\/Preboot\/Cryptexes\/App\/System\/Applications\/Safari.app\/",
+      "\/Applications\/ChatGPT.app\/",
+      "\/Applications\/Claude.app\/"
+    ]
+  },
+  "School" : {
+    "name" : "School",
+    "apps" : [
+      "\/Applications\/Notability.app\/",
+      "\/Applications\/Microsoft PowerPoint.app\/",
+      "\/Applications\/Visual Studio Code.app\/"
+    ]
+  }
+}
