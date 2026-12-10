@@ -57,6 +57,8 @@ You'll need macOS, [Hammerspoon](https://www.hammerspoon.org/), [Homebrew](https
 
 Optional: save a square PNG as `icon.png` in the project folder to use as the menu bar icon. Without it the menu just shows the word "Dock".
 
+Optional: to hide Hammerspoon's own hammer icon and keep only the Dock Switcher menu, open Hammerspoon's Preferences and uncheck "Show menu icon". Check "Launch Hammerspoon at login" first, since the script only runs while Hammerspoon is running. Reload Config, Console, and Preferences are all in the Dock Switcher menu, so you don't need the hammer icon for anything.
+
 ## Using it
 
 Click the menu bar icon and pick a profile to apply it. The rest of the menu is for editing:
