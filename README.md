@@ -1,36 +1,39 @@
 # Dock Switcher
 
-A macOS tool that automatically swaps your Dock's apps based on which virtual desktop (Space) you're on, so your Dock only shows what's relevant to what you're doing.
+A macOS tool that swaps your Dock's apps between profiles (School, Work, Personal, whatever you set up), either from a menu bar dropdown or automatically when you switch virtual desktops (Spaces).
 
-I got a new MacBook recently and set up separate desktops for school, work, and personal stuff. Every Dock switcher I found online only let you manually toggle between app sets. I wanted it to just happen on its own the moment I switched desktops, so I built this.
+I got a new MacBook recently and set up separate desktops for school, work, and personal stuff. Every Dock switcher I found online only let you manually toggle between app sets. I wanted it to happen on its own the moment I switched desktops, so I built that. Then I realized I didn't want the Dock changing every time I swiped between desktops, so auto-switching is now a toggle (off by default) and the main way to use it is a menu bar picker.
 
-For example: a "School" Space shows Notability, Canvas, and VS Code. Switch to "Work" and the Dock instantly shows Safari, ChatGPT, and Claude instead. No clicking, no menu, it just reacts to which desktop you're on.
+For example: a "School" profile shows Notability, PowerPoint, and VS Code. Pick "Work" and the Dock shows Safari, ChatGPT, and Claude instead.
 
 ## Demo
 
 ![Dock Switcher Demo](dock-switcher-demo.gif)
 
+The demo shows auto-switching turned on, with the Dock changing as I move between desktops.
+
 ## Features
 
-- Dock automatically updates when you switch Spaces, no manual input needed
-- Profiles are just named groups of apps (School, Work, Personal, whatever you want)
-- Uses dockutil to update the Dock safely instead of touching system files directly
-- Adding or editing a profile is just editing a Lua table
+- Menu bar dropdown to switch profiles with one click
+- Optional auto-switch when you change Spaces (toggle in the menu, off by default)
+- Add or remove apps and spacers from the menu, no code editing needed
+- "Save Current Dock" captures whatever your Dock looks like right now into the active profile
+- Profiles are saved in a `profiles.json` file, so changes stick around
+- Uses dockutil to change the Dock instead of editing system files by hand
 
 ## How It Works
 
 This runs on top of [Hammerspoon](https://www.hammerspoon.org/), a macOS scripting tool that lets Lua code hook into system-level stuff Apple doesn't normally expose.
 
-What happens on every Space switch:
+Applying a profile works the same way no matter what triggers it:
 
-1. A watcher (`hs.spaces.watcher`) picks up that a Space change happened
-2. `hs.spaces.focusedSpace()` gets the ID of the Space you just landed on
-3. That ID gets looked up in a table (`spaceToProfile`) to find which profile it belongs to
-4. The matching profile's app list gets pulled from a `profiles` table
-5. [`dockutil`](https://github.com/kcrawford/dockutil) clears the current Dock and adds the new apps
-6. `killall Dock` forces the Dock to restart and pick up the change
+1. The trigger is either a click on a profile in the menu bar, or (with auto-switch on) a Space change picked up by `hs.spaces.watcher`
+2. For a Space change, `hs.spaces.focusedSpace()` gets the ID of the Space you landed on, and a lookup table (`spaceToProfile`) turns that into a profile name
+3. The profile's list of apps and spacers is read from `profiles`, which is loaded from `profiles.json`
+4. [`dockutil`](https://github.com/kcrawford/dockutil) clears the Dock and adds each item back in order
+5. `killall Dock` restarts the Dock so it picks up the change
 
-All of this runs through shell commands fired from Lua (`hs.execute()`) — nothing touches the Dock's actual preferences file by hand.
+All Dock changes run through shell commands fired from Lua (`hs.execute()`). The only time the script touches the Dock's settings file directly is to read it when saving the current Dock.
 
 ## Setup
 
@@ -49,27 +52,41 @@ You'll need macOS, [Hammerspoon](https://www.hammerspoon.org/), [Homebrew](https
    ```
    ln -s ~/Documents/Projects/dock-switcher/init.lua ~/.hammerspoon/init.lua
    ```
-5. Edit the `profiles` and `spaceToProfile` tables in `init.lua` for your own setup (see below).
-6. Reload Hammerspoon's config from the menu bar icon.
+5. Open `init.lua` and update the paths near the top (like `profilesFile`) and the starting apps in `defaultProfiles` for your own setup.
+6. Reload Hammerspoon's config. The first run creates `profiles.json` from `defaultProfiles`.
 
-## Configuring your own profiles
+Optional: save a square PNG as `icon.png` in the project folder to use as the menu bar icon. Without it the menu just shows the word "Dock".
 
-Each profile is just a name and a list of app paths:
+## Using it
 
-```lua
-profiles = {
-    School = {
-        name = "School",
-        apps = {
-            "/Applications/Notability.app/",
-            "/Applications/Canvas.app/",
-            "/Applications/Visual Studio Code.app/"
-        }
-    }
+Click the menu bar icon and pick a profile to apply it. The rest of the menu is for editing:
+
+- **Add App to Profile** opens a file picker so you can choose an app
+- **Add Spacer to Profile** adds a gap to the end of that profile
+- **Remove Item from Profile** removes an app or spacer
+- **Save Current Dock** replaces the active profile with whatever your Dock looks like right now (it asks first)
+- **Auto-switch with Spaces** turns automatic switching on or off
+
+To put a spacer in the middle of a profile, add one, drag it where you want it in the real Dock, then use Save Current Dock.
+
+Profiles live in `profiles.json`:
+
+```json
+{
+  "School": {
+    "name": "School",
+    "apps": [
+      "/Applications/Notability.app/",
+      "spacer",
+      "/Applications/Visual Studio Code.app/"
+    ]
+  }
 }
 ```
 
-Then map Space IDs to those profile names:
+After the first run, `profiles.json` is the source of truth. Changing `defaultProfiles` in `init.lua` won't do anything unless you delete `profiles.json`.
+
+To use auto-switch, map Space IDs to profile names in `init.lua`:
 
 ```lua
 spaceToProfile = {
@@ -78,41 +95,47 @@ spaceToProfile = {
 }
 ```
 
-To find your own Space IDs: temporarily add `print(hs.spaces.focusedSpace())` inside the watcher, open Hammerspoon's Console, and switch between your Spaces one at a time to see each ID get printed.
+To find your own Space IDs, temporarily add `print(hs.spaces.focusedSpace())` inside the watcher, open Hammerspoon's Console, and switch between your Spaces one at a time to see each ID get printed.
 
-One gotcha: make sure the app path is actually correct. Apps you "Add to Dock" from a browser (like a YouTube or Netflix shortcut through Safari/Chrome) usually live in `~/Applications`, not `/Applications`. If an app shows up as a question mark in the Dock, that's almost always why — run `find ~/Applications -iname "*appname*"` to find the real path.
+One gotcha: apps you "Add to Dock" from a browser (like a YouTube or Netflix shortcut through Safari/Chrome) usually live in `~/Applications`, not `/Applications`. If an app shows up as a question mark in the Dock, that's almost always why. In the file picker, press Cmd+Shift+G and type `~/Applications` to get there.
 
 ## Known limitations
 
-All three of the issues below trace back to the same root cause: applying a profile ends with `killall Dock`, which forces the Dock process to fully quit and relaunch. That's what actually applies the change, but it comes with some side effects.
+The first three issues below trace back to the same root cause. Applying a profile ends with `killall Dock`, which forces the Dock process to fully quit and relaunch. That's what actually applies the change, but it comes with side effects.
 
-**Switching Spaces too fast can leave a stale Dock.** If you switch more than once within about 2-3 seconds, the Dock sometimes shows the previous profile instead of the current one.
+**Switching too fast can leave a stale Dock.** If you switch more than once within about 2-3 seconds, the Dock sometimes shows the previous profile instead of the current one. I saw this with auto-switch while flipping between Spaces. Since auto-switch is off by default, it mostly won't come up unless you turn it on.
 
-I spent a good amount of time actually tracking this down instead of assuming a cause. I added logging at every step — the watcher firing, the profile lookup, each dockutil call, the resulting plist contents, and the exit status of `killall Dock` itself. Every single one of those came back correct, every time, in the right order, with no exceptions. So the bug wasn't in my logic or in dockutil, it was purely visual.
+I spent a good amount of time tracking this down instead of assuming a cause. I added logging at every step: the watcher firing, the profile lookup, each dockutil call, the resulting plist contents, and the exit status of `killall Dock` itself. Every one of those came back correct, every time, in the right order. So the bug wasn't in my logic or in dockutil, it was purely visual.
 
 I tried two fixes based on the most likely causes:
 - A short delay (`hs.timer.doAfter`) before reading the current Space, in case there was a race condition between macOS updating its internal state and my code reading it
 - A lock variable (`isApplyingProfile`) so a new profile switch can't start while a previous one is still running
 
-Neither one fully fixed it, and `killall Dock` kept reporting success (`true`) even on switches that ended up stale. That points to the actual delay being inside macOS itself — the time it takes to fully kill and relaunch the Dock process — which isn't something Hammerspoon, dockutil, or a shell command can see or control. Looking into it, this turns out to be a known issue among people who script Dock changes professionally (Mac sysadmins managing whole fleets of machines run into the same thing), not something specific to how I built this.
+Neither one fully fixed it, and `killall Dock` kept reporting success (`true`) even on switches that ended up stale. That points to the delay being inside macOS itself, in the time it takes to fully kill and relaunch the Dock process, which Hammerspoon, dockutil, and the shell can't see or control. This turns out to be a known issue among people who script Dock changes professionally (Mac sysadmins managing fleets of machines run into it too), not something specific to how I built this.
 
-At a normal switching pace it's reliable every time. It only shows up if you're rapidly flipping between desktops.
+At a normal switching pace it's reliable every time.
 
-**There's a brief flicker on every switch.** The Dock process actually quits and restarts each time, which causes a short visual flash. That's just what happens any time you force the Dock to restart.
+**There's a brief flicker on every switch.** The Dock process quits and restarts each time, which causes a short visual flash.
 
-**Minimized windows can unminimize themselves.** If a window is minimized and you switch Spaces, it sometimes pops back up when you return. This isn't dockutil or my code touching window state directly (neither one does) — it's a downstream effect of the Dock briefly disappearing during `killall Dock`, which appears to interfere with how macOS tracks minimized-window state during that window.
+**Minimized windows can unminimize themselves.** If a window is minimized and you switch profiles, it sometimes pops back up. Neither dockutil nor my code touches window state, so this looks like a side effect of the Dock briefly disappearing during `killall Dock`.
 
-**Possible future improvement:** all three of these would likely go away if the Dock could be refreshed without a full process restart. I looked into whether there's a known way to do this and found it's a widely-recognized limitation even among people who script Dock changes professionally at scale, not something with an easy fix. Digging into a lower-level workaround is a reasonable stretch goal for later, but not something I chased down for this version given the time cost versus payoff.
+**Profiles only cover the apps section of the Dock.** Folders and stacks (like Downloads) aren't saved in profiles.
+
+**Possible future improvement:** all three Dock restart issues would likely go away if the Dock could be refreshed without a full process restart. It's a widely recognized limitation even among people who script this at scale, so I treated it as a stretch goal rather than chasing it for this version.
 
 ## Why I built it this way
 
-**Hammerspoon instead of a standalone Swift/Python app** — macOS doesn't have a public, documented way to check which Space is currently active. Hammerspoon already has this built in through `hs.spaces`, so I used that instead of trying to reverse-engineer it myself from scratch.
+**Hammerspoon instead of a standalone Swift or Python app.** macOS doesn't have a public, documented way to check which Space is currently active. Hammerspoon already has this built in through `hs.spaces`, so I used that instead of trying to reverse-engineer it from scratch.
 
-**dockutil instead of editing the Dock's plist file directly** — the Dock's settings file has a messy, undocumented structure, and editing it by hand risks breaking your Dock. dockutil is a well-established tool built exactly for this, so there was no real reason to take on that risk myself.
+**dockutil for changing the Dock.** The Dock's settings file has a messy, undocumented structure, and editing it by hand risks breaking your Dock. dockutil is a well-established tool built for exactly this, so there was no reason to take on that risk myself.
+
+**Profiles in a JSON file instead of in the code.** Changing which apps were in a profile meant editing Lua and reloading. Moving profiles into `profiles.json` means the menu can edit them directly and the changes persist.
+
+**Reading the Dock's settings file to save the current Dock.** For saving, the script reads the Dock's settings file (read only) instead of parsing dockutil's `--list` output. The settings file clearly labels each item as an app or a spacer, while dockutil's documentation doesn't say how spacers show up in its list output.
 
 ## Built with
 
-- [Hammerspoon](https://www.hammerspoon.org/) — macOS automation + Space detection
-- Lua — the scripting language Hammerspoon runs
-- [dockutil](https://github.com/kcrawford/dockutil) — Dock management
-- Homebrew — package management
+- [Hammerspoon](https://www.hammerspoon.org/): macOS automation, menu bar, Space detection
+- Lua: the scripting language Hammerspoon runs
+- [dockutil](https://github.com/kcrawford/dockutil): Dock management
+- Homebrew: package management

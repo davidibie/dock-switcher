@@ -69,6 +69,14 @@ end
 
 profiles = loadProfiles()
 
+-- a spacer in a profile is stored as one of these words instead of an app path.
+-- left side = what dockutil calls it, right side = what the Dock's settings file calls it
+spacerTypes = {
+    ["spacer"] = "spacer-tile",
+    ["small-spacer"] = "small-spacer-tile",
+    ["flex-spacer"] = "flex-spacer-tile"
+}
+
 spaceToProfile = {
     [4] = "School",
     [1] = "Work",
@@ -76,7 +84,12 @@ spaceToProfile = {
 }
 
 isApplyingProfile = false
-currentProfileKey = nil
+
+-- which profile is on the Dock right now (remembered even after a reload)
+currentProfileKey = hs.settings.get("currentProfileKey")
+if currentProfileKey and not profiles[currentProfileKey] then
+    currentProfileKey = nil
+end
 
 function applyToProfile(profileKey)
     local profile = profiles[profileKey] --[[ for wtv key you wanna put in, it will map it to the index
@@ -92,13 +105,18 @@ function applyToProfile(profileKey)
 
     isApplyingProfile = true
     currentProfileKey = profileKey -- remember which profile is on the Dock right now
+    hs.settings.set("currentProfileKey", profileKey)
 
     hs.execute("/opt/homebrew/bin/dockutil --remove all --no-restart") --[[tells dockutil not to reload 
     the dock yet after this change. Since we're removing the whole dock rn and going to add in like the
     same instant, then it's just better and easier on the cpu that it does it all in one go]]
     
-    for i, appPath in ipairs(profile.apps) do
-        hs.execute("/opt/homebrew/bin/dockutil --add '" .. appPath .. "' --no-restart")
+    for i, entry in ipairs(profile.apps) do
+        if spacerTypes[entry] then
+            hs.execute("/opt/homebrew/bin/dockutil --add '' --type " .. entry .. " --section apps --no-restart")
+        else
+            hs.execute("/opt/homebrew/bin/dockutil --add '" .. entry .. "' --no-restart")
+        end
     end
 
     hs.timer.doAfter(0.5, function()
@@ -111,6 +129,29 @@ end
 -- turns "/Applications/Notability.app/" into "Notability" for menu labels
 function appName(path)
     return path:match("([^/]+)%.app/?$") or path
+end
+
+-- menu label for any item in a profile: apps show their name, spacers show like [spacer]
+function itemName(entry)
+    if spacerTypes[entry] then
+        return "[" .. entry .. "]"
+    end
+    return appName(entry)
+end
+
+-- keeps every app path in the same format (ending in a slash)
+function withTrailingSlash(path)
+    if not path:find("/$") then
+        return path .. "/"
+    end
+    return path
+end
+
+-- turns "file:///Applications/Visual%20Studio%20Code.app/" into "/Applications/Visual Studio Code.app/"
+function urlToPath(url)
+    local path = url:gsub("^file://", "")
+    path = path:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+    return path
 end
 
 -- if the profile being edited is the one on the Dock right now, redo the Dock so the change shows up
@@ -132,10 +173,7 @@ function addAppToProfile(profileKey)
         return
     end
 
-    -- keep the same trailing-slash format as the other paths
-    if not appPath:find("/$") then
-        appPath = appPath .. "/"
-    end
+    appPath = withTrailingSlash(appPath)
 
     for i, existing in ipairs(profile.apps) do
         if existing == appPath then
@@ -150,12 +188,76 @@ function addAppToProfile(profileKey)
     refreshIfCurrent(profileKey)
 end
 
-function removeAppFromProfile(profileKey, index)
+-- adds a spacer at the end of the profile (drag it where you want in the Dock, then save the Dock)
+function addSpacerToProfile(profileKey)
+    local profile = profiles[profileKey]
+    table.insert(profile.apps, "small-spacer")
+    saveProfiles()
+    hs.alert.show("Added a spacer to " .. profile.name)
+    refreshIfCurrent(profileKey)
+end
+
+-- removes one item (an app or a spacer) from a profile
+function removeFromProfile(profileKey, index)
     local profile = profiles[profileKey]
     local removed = table.remove(profile.apps, index)
     saveProfiles()
-    hs.alert.show("Removed " .. appName(removed) .. " from " .. profile.name)
+    hs.alert.show("Removed " .. itemName(removed) .. " from " .. profile.name)
     refreshIfCurrent(profileKey)
+end
+
+-- reads the Dock's settings file (read only) and returns its apps and spacers in order
+function readDockItems()
+    local dockPlist = hs.plist.read(os.getenv("HOME") .. "/Library/Preferences/com.apple.dock.plist")
+    if not dockPlist then
+        return nil
+    end
+
+    local list = {}
+    for i, item in ipairs(dockPlist["persistent-apps"] or {}) do
+        local tileType = item["tile-type"]
+        if tileType == "file-tile" then
+            local fileData = item["tile-data"] and item["tile-data"]["file-data"]
+            local url = fileData and fileData["_CFURLString"]
+            if url then
+                table.insert(list, withTrailingSlash(urlToPath(url)))
+            end
+        else
+            for marker, plistName in pairs(spacerTypes) do
+                if plistName == tileType then
+                    table.insert(list, marker)
+                end
+            end
+        end
+    end
+    return list
+end
+
+-- saves whatever the Dock looks like right now into the profile that's currently applied
+function saveDockToCurrentProfile()
+    if not currentProfileKey then
+        return
+    end
+
+    local profile = profiles[currentProfileKey]
+    local newList = readDockItems()
+    if not newList then
+        hs.alert.show("Couldn't read the Dock settings")
+        return
+    end
+
+    local answer = hs.dialog.blockAlert(
+        "Save Dock to " .. profile.name .. "?",
+        "This replaces what's saved in " .. profile.name .. " with the " .. #newList .. " items in your Dock right now.",
+        "Save", "Cancel"
+    )
+    if answer ~= "Save" then
+        return
+    end
+
+    profile.apps = newList
+    saveProfiles()
+    hs.alert.show("Saved Dock to " .. profile.name)
 end
 
 -- menu bar dropdown: pick a profile manually, edit profiles, with a toggle for auto-switching
@@ -194,26 +296,43 @@ dockMenu:setMenu(function()
 
     table.insert(items, { title = "-" })
 
-    -- editing: one submenu for adding, one for removing
+    -- editing: submenus for adding apps, adding spacers, and removing items
     local addItems = {}
+    local spacerItems = {}
     local removeItems = {}
     for i, key in ipairs(profileOrder) do
         table.insert(addItems, {
             title = profiles[key].name,
             fn = function() addAppToProfile(key) end
         })
+        table.insert(spacerItems, {
+            title = profiles[key].name,
+            fn = function() addSpacerToProfile(key) end
+        })
 
-        local appItems = {}
-        for j, appPath in ipairs(profiles[key].apps) do
-            table.insert(appItems, {
-                title = appName(appPath),
-                fn = function() removeAppFromProfile(key, j) end
+        local entryItems = {}
+        for j, entry in ipairs(profiles[key].apps) do
+            table.insert(entryItems, {
+                title = itemName(entry),
+                fn = function() removeFromProfile(key, j) end
             })
         end
-        table.insert(removeItems, { title = profiles[key].name, menu = appItems })
+        table.insert(removeItems, { title = profiles[key].name, menu = entryItems })
     end
     table.insert(items, { title = "Add App to Profile", menu = addItems })
-    table.insert(items, { title = "Remove App from Profile", menu = removeItems })
+    table.insert(items, { title = "Add Spacer to Profile", menu = spacerItems })
+    table.insert(items, { title = "Remove Item from Profile", menu = removeItems })
+
+    -- save the Dock as it looks right now into the profile that's currently applied
+    table.insert(items, { title = "-" })
+    if currentProfileKey then
+        table.insert(items, {
+            title = "Save Current Dock to " .. profiles[currentProfileKey].name,
+            fn = saveDockToCurrentProfile
+        })
+    else
+        table.insert(items, { title = "Save Current Dock (apply a profile first)", disabled = true })
+    end
 
     table.insert(items, { title = "-" })
     table.insert(items, {
