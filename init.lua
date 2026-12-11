@@ -1,4 +1,4 @@
-hs.alert.show("Hello from Hammerspoon")
+hs.alert.show("Welcome to Dock Switcher! Click the menu bar icon to pick a profile or edit profiles. \n\t\t\t\tAuto-switching is off by default, turn it on from the menu bar.", 5)
 
 
 
@@ -16,31 +16,40 @@ print("Status: " ..tostring(status))
 print("Output: " ..tostring(dockOutput))
 ]]
 
+-- find the project folder. init.lua is symlinked into ~/.hammerspoon, so follow the link to the real folder
+projectDir = hs.configdir
+local realInit = hs.fs.pathToAbsolute(hs.configdir .. "/init.lua")
+if realInit then
+    projectDir = realInit:match("(.+)/init%.lua$") or hs.configdir
+end
+print("Project folder: " .. projectDir)
+
 -- where the profiles get saved, so apps can be added/removed from the menu instead of in code
-profilesFile = "/Users/david/Documents/Projects/dock-switcher/profiles.json"
+profilesFile = projectDir .. "/profiles.json"
 
 -- starting profiles: only used the very first time, to create profiles.json.
+-- they only use apps that come with every Mac, so it works out of the box.
 -- after that, profiles.json is the source of truth (edit it from the menu bar)
 defaultProfiles = {
     School = { name = "School",
              apps = {
-                "/Applications/Notability.app/",
-                "/Applications/Microsoft PowerPoint.app/",
-                "/Applications/Visual Studio Code.app/"
+                "/System/Applications/Notes.app/",
+                "/System/Applications/Calendar.app/",
+                "/System/Applications/Reminders.app/"
              }
     },
     Work = { name = "Work",
              apps = {
-                "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/",
-                "/Applications/ChatGPT.app/",
-                "/Applications/Claude.app/"
+                "/System/Applications/Mail.app/",
+                "/System/Applications/Messages.app/",
+                "/System/Applications/FaceTime.app/"
              }
     },
     Personal = { name = "Personal",
              apps = {
-                "/Users/david/Applications/YouTube.app/",
-                "/Users/david/Applications/Disney+.app/",
-                "/Users/david/Applications/Netflix.app/"
+                "/System/Applications/Music.app/",
+                "/System/Applications/Photos.app/",
+                "/System/Applications/Maps.app/"
              }
     }
 }
@@ -275,7 +284,7 @@ end
 
 dockMenu = hs.menubar.new()
 
-local icon = hs.image.imageFromPath("/Users/david/Documents/Projects/dock-switcher/icon.png")
+local icon = hs.image.imageFromPath(projectDir .. "/icon.png")
 if icon then
     dockMenu:setIcon(icon:setSize({ w = 22, h = 22 }), true)
 else

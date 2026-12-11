@@ -42,25 +42,21 @@ All Dock changes run through shell commands fired from Lua (`hs.execute()`). The
 
 ## Setup
 
-You'll need macOS, [Hammerspoon](https://www.hammerspoon.org/), [Homebrew](https://brew.sh/), and [dockutil](https://github.com/kcrawford/dockutil).
+You'll need an Apple Silicon Mac and [Homebrew](https://brew.sh/). The script expects Homebrew in `/opt/homebrew`.
 
-1. Install Hammerspoon, let it through Accessibility permissions when it asks.
-2. Install dockutil:
-   ```
-   brew install dockutil
-   ```
-3. Clone this repo somewhere you like:
-   ```
-   git clone https://github.com/davidibie/dock-switcher.git ~/Documents/Projects/dock-switcher
-   ```
-4. Symlink `init.lua` to where Hammerspoon actually looks for it:
-   ```
-   ln -s ~/Documents/Projects/dock-switcher/init.lua ~/.hammerspoon/init.lua
-   ```
-5. Open `init.lua` and update the paths near the top (like `profilesFile`) and the starting apps in `defaultProfiles` for your own setup.
-6. Reload Hammerspoon's config. The first run creates `profiles.json` from `defaultProfiles`.
+```
+git clone https://github.com/davidibie/dock-switcher.git ~/Documents/Projects/dock-switcher
+cd ~/Documents/Projects/dock-switcher
+./install.sh
+```
 
-Optional: save a square PNG as `icon.png` in the project folder to use as the menu bar icon. Without it the menu just shows the word "Dock".
+The script installs [Hammerspoon](https://www.hammerspoon.org/) and [dockutil](https://github.com/kcrawford/dockutil) with Homebrew, links `init.lua` to the spot Hammerspoon reads its config from (backing up any config you already had), and opens Hammerspoon. If Hammerspoon asks for Accessibility permission, allow it, then choose Reload Config from its menu bar icon.
+
+The first run creates `profiles.json` with School, Work, and Personal profiles filled with apps that come with every Mac (Notes, Mail, Music, and so on), so it works right away. Swap in your own apps from the menu.
+
+Prefer to do it by hand? The script just runs `brew install --cask hammerspoon`, `brew install dockutil`, and `ln -s <project folder>/init.lua ~/.hammerspoon/init.lua`.
+
+The menu bar icon is `icon.png` in the project folder. To use your own, swap in a square PNG with a black shape on a transparent background, and macOS will recolor it for light and dark menu bars. If the file is missing, the menu just shows the word "Dock".
 
 Optional: to hide Hammerspoon's own hammer icon and keep only the Dock Switcher menu, open Hammerspoon's Preferences and uncheck "Show menu icon". Check "Launch Hammerspoon at login" first, since the script only runs while Hammerspoon is running. Reload Config, Console, and Preferences are all in the Dock Switcher menu, so you don't need the hammer icon for anything.
 
@@ -83,15 +79,15 @@ Profiles live in `profiles.json`:
   "School": {
     "name": "School",
     "apps": [
-      "/Applications/Notability.app/",
-      "spacer",
-      "/Applications/Visual Studio Code.app/"
+      "/System/Applications/Notes.app/",
+      "small-spacer",
+      "/System/Applications/Calendar.app/"
     ]
   }
 }
 ```
 
-After the first run, `profiles.json` is the source of truth. Changing `defaultProfiles` in `init.lua` won't do anything unless you delete `profiles.json`.
+After the first run, `profiles.json` is the source of truth. Changing `defaultProfiles` in `init.lua` won't do anything unless you delete `profiles.json`. It's your own data, so it's listed in `.gitignore` and stays on your machine.
 
 To use auto-switch, map Space IDs to profile names in `init.lua`:
 
@@ -139,6 +135,8 @@ At a normal switching pace it's reliable every time.
 **Profiles in a JSON file instead of in the code.** Changing which apps were in a profile meant editing Lua and reloading. Moving profiles into `profiles.json` means the menu can edit them directly and the changes persist.
 
 **Reading the Dock's settings file to save the current Dock.** For saving, the script reads the Dock's settings file (read only) instead of parsing dockutil's `--list` output. The settings file clearly labels each item as an app or a spacer, while dockutil's documentation doesn't say how spacers show up in its list output.
+
+**An install script instead of a packaged app.** Dock Switcher is a script running inside Hammerspoon, and it has to change the real Dock on the Mac it runs on, so a container wouldn't work. A native `.app` would mean rewriting it in Swift. A one-command installer gets someone running without either.
 
 ## Built with
 
