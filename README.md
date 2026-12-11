@@ -1,5 +1,10 @@
 # Dock Switcher
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="icon-dark.png">
+  <img alt="Dock Switcher icon" src="icon.png" width="80">
+</picture>
+
 A macOS tool that swaps your Dock's apps between profiles (School, Work, Personal, whatever you set up), either from a menu bar dropdown or automatically when you switch virtual desktops (Spaces).
 
 I got a new MacBook recently and set up separate desktops for school, work, and personal stuff. Every Dock switcher I found online only let you manually toggle between app sets. I wanted it to happen on its own the moment I switched desktops, so I built that. Then I realized I didn't want the Dock changing every time I swiped between desktops, so auto-switching is now a toggle (off by default) and the main way to use it is a menu bar picker.

@@ -277,7 +277,7 @@ dockMenu = hs.menubar.new()
 
 local icon = hs.image.imageFromPath("/Users/david/Documents/Projects/dock-switcher/icon.png")
 if icon then
-    dockMenu:setIcon(icon:setSize({ w = 18, h = 18 }), false)
+    dockMenu:setIcon(icon:setSize({ w = 22, h = 22 }), true)
 else
     print("Icon not found, using text title instead")
     dockMenu:setTitle("Dock")
