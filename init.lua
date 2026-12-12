@@ -1,4 +1,3 @@
-hs.alert.show("Welcome to Dock Switcher! Click the menu bar icon to pick a profile or edit profiles. \n\t\t\t\tAuto-switching is off by default, turn it on from the menu bar.", 5)
 
 
 
@@ -76,7 +75,14 @@ function saveProfiles()
     end
 end
 
+-- true only the very first time, before profiles.json exists
+isFirstRun = not hs.fs.attributes(profilesFile)
+
 profiles = loadProfiles()
+
+if isFirstRun then
+    hs.alert.show("Welcome to Dock Switcher! Click the menu bar icon to pick a profile or edit profiles. \n\t\t\t\tAuto-switching is off by default, turn it on from the menu bar.", 5)
+end
 
 -- a spacer in a profile is stored as one of these words instead of an app path.
 -- left side = what dockutil calls it, right side = what the Dock's settings file calls it
