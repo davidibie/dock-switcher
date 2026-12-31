@@ -6,7 +6,7 @@ A native SwiftUI menu-bar utility for macOS that switches your pinned Dock apps 
 
 ## Demo
 
-A recording of the native Swift version is planned. The original Lua demonstration is not representative of the current app.
+A recording of the native Swift version is planned. See the [12-second recording guide](docs/NATIVE-DEMO.md).
 
 ## Install
 
