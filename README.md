@@ -2,6 +2,8 @@
 
 [![Swift macOS CI](https://github.com/davidibie/dock-switcher/actions/workflows/ci.yml/badge.svg)](https://github.com/davidibie/dock-switcher/actions/workflows/ci.yml)
 
+> **Status: Active public beta (v2.0.14).** Physical Intel, older macOS, extended-display, rapid-swipe, reboot/login, upgrade/recovery, and installer-ejection retests remain open.
+
 A native SwiftUI menu-bar utility for macOS that switches your pinned Dock apps between custom profiles, manually or automatically as you change Spaces. Separate work, study, and personal environments without rebuilding your Dock each time.
 
 [Download public beta v2.0.14 (universal DMG)](https://github.com/davidibie/dock-switcher/releases/tag/v2.0.14-beta) · [Report an issue](https://github.com/davidibie/dock-switcher/issues/new/choose)
