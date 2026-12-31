@@ -45,7 +45,7 @@ All Dock changes run through shell commands fired from Lua (`hs.execute()`). The
 
 ## Setup
 
-You'll need an Apple Silicon Mac and [Homebrew](https://brew.sh/). The script expects Homebrew in `/opt/homebrew`.
+The historical Lua installer is configured for the Apple Silicon Homebrew path `/opt/homebrew`; it has not been adapted or verified for Intel. This does not apply to the native Swift version, which ships a universal Intel/Apple Silicon app without Homebrew. The following setup is for the legacy version only.
 
 ```
 git clone https://github.com/davidibie/dock-switcher.git ~/Documents/Projects/dock-switcher
