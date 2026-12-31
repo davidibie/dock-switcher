@@ -16,7 +16,7 @@ For example: a "School" profile shows Notability, PowerPoint, and VS Code. Pick 
 
 ## Demo
 
-![Dock Switcher Demo](../dock-switcher-demo.gif)
+![Dock Switcher Demo](../docs/legacy-dock-switcher-demo.gif)
 
 The demo shows auto-switching turned on, with the Dock changing as I move between desktops.
 

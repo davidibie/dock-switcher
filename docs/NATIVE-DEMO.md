@@ -33,3 +33,17 @@ After viewing and verifying the real recording, replace the pending-demo sentenc
 ```
 
 If the size check fails, reduce width or frame rate again or shorten the captured area. Do not publish the GIF until reviewed. The legacy GIF is retained as historical documentation only.
+
+## Legacy asset organization
+
+The original GIF is now in `docs/legacy-dock-switcher-demo.gif` and is referenced only by the historical README. Equivalent git commands (for a checkout before the move):
+
+```bash
+mkdir -p docs
+git mv dock-switcher-demo.gif docs/legacy-dock-switcher-demo.gif
+# Update legacy/README.md to link ../docs/legacy-dock-switcher-demo.gif.
+git add legacy/README.md
+git commit -m "Move legacy demo GIF under docs"
+```
+
+Moving the GIF organizes the root; it does not reduce historical Git clone size. Do not rewrite published history just to remove it. Use a small native GIF for future commits.
