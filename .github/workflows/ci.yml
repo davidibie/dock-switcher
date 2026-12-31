@@ -1,0 +1,44 @@
+name: Swift macOS CI
+
+on:
+  push:
+    branches: [main]
+    paths: ['swift/**', '.github/workflows/ci.yml']
+  pull_request:
+    paths: ['swift/**', '.github/workflows/ci.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-check:
+    # macos-14 was retired on November 2, 2026.
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: swift
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain and platform
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: Build universal app
+        run: UNIVERSAL_BUILD=1 ./build-app.sh
+      - name: Verify app and helper architectures
+        run: |
+          app="dist/Dock Switcher Swift.app"
+          codesign --verify --deep --strict "$app"
+          for binary in "$app/Contents/MacOS/DockSwitcher" "$app/Contents/Helpers/dockutil"; do
+            lipo -verify_arch arm64 x86_64 "$binary"
+          done
+      - name: Run regression and installer-policy checks
+        run: |
+          DOCK_SWITCHER_TEST_HELPER="$PWD/dist/Dock Switcher Swift.app/Contents/Helpers/dockutil" Tests/Regression/run.sh
+      - name: Run core executable checks
+        run: |
+          DOCK_SWITCHER_TEST_HELPER="$PWD/dist/Dock Switcher Swift.app/Contents/Helpers/dockutil" swift run -c release DockCoreChecks

@@ -1,5 +1,7 @@
 # Dock Switcher
 
+[![Swift macOS CI](https://github.com/davidibie/dock-switcher/actions/workflows/ci.yml/badge.svg)](https://github.com/davidibie/dock-switcher/actions/workflows/ci.yml)
+
 A native SwiftUI menu-bar utility for macOS that switches your pinned Dock apps between custom profiles, manually or automatically as you change Spaces. Separate work, study, and personal environments without rebuilding your Dock each time.
 
 [Download public beta v2.0.14 (universal DMG)](https://github.com/davidibie/dock-switcher/releases/tag/v2.0.14-beta) · [Report an issue](https://github.com/davidibie/dock-switcher/issues/new/choose)
@@ -62,7 +64,7 @@ The v2.0.14 release passed 133 local automated checks (31 core, 98 regression, 4
 - Complete independent real-Mac regression and upgrade/recovery testing.
 - Improve reliability and clarity of first launch and auto-switch transitions.
 - Publish native screenshots and a short demonstration.
-- Establish a repeatable build and CI gate; sign and notarize a stable public installer.
+- Validate the hosted CI run; sign and notarize a stable public installer.
 
 ## License
 
