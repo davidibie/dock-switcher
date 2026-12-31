@@ -1,5 +1,22 @@
 # Dock Switcher
 
+**Native SwiftUI v2.0.12 (experimental beta)** is a self-contained universal macOS app: no Hammerspoon or Homebrew dependency installation required. Includes a graphical profile editor, automatic Space mapping, verified Dock updates, and a cached layout engine.
+
+- [Download / prereleases](https://github.com/davidibie/dock-switcher/releases)
+- [Known issues and safe recovery](swift/KNOWN-ISSUES.md)
+- [Native Swift project and setup](swift/README.md)
+- [Performance and reliability benchmarks](swift/BENCHMARKS.md)
+- [Changelog](swift/CHANGELOG.md)
+- [Release-candidate verification](swift/RELEASE-VERIFICATION.md)
+
+The beta targets macOS 13+ and includes both Apple Silicon and Intel architectures. 92 automated checks passed; real Intel, multi-display, rapid-swipe and login/reboot validation is incomplete. The installer is ad-hoc signed, not notarized. If macOS blocks the app or reports that it is damaged/malware, stop rather than bypass security. Build the reviewed source locally if preferred.
+
+The original Lua/Hammerspoon version below remains included for legacy users. Do not enable both applications' auto-switching at the same time.
+
+---
+
+# Legacy Dock Switcher (Lua)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="icon-dark.png">
   <img alt="Dock Switcher icon" src="icon.png" width="80">
