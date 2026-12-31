@@ -19,7 +19,7 @@ cp "$BIN" "$APP/Contents/MacOS/DockSwitcher"
 cp Vendor/dockutil-3.1.3/dockutil "$APP/Contents/Helpers/dockutil"
 chmod 755 "$APP/Contents/Helpers/dockutil"
 cp Vendor/dockutil-3.1.3/*.txt "$APP/Contents/Resources/ThirdParty/"
-cp README.md BENCHMARKS.md CHANGELOG.md TESTING.md "$APP/Contents/Resources/"
+cp README.md BENCHMARKS.md CHANGELOG.md TESTING.md KNOWN-ISSUES.md "$APP/Contents/Resources/"
 codesign --verify --strict "$APP/Contents/Helpers/dockutil"
 # Multi-resolution native application icon generated from the original logo.
 ICONSET="$(mktemp -d)/DockSwitcher.iconset"

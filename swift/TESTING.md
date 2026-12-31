@@ -1,27 +1,43 @@
 # Dock Switcher Swift — beta test guide
 
+## v2.0.14 installation regression
+Open the DMG and double-click the app before dragging it into Applications; expect an install-first prompt and quit, not a running controller. Drag into Applications, launch that copy, eject the DMG, verify profiles remain available.
+
+## v2.0.14 original-layout regression
+1. Start with a distinctive original Dock; do not assign Desktop 1.
+2. Assign Desktop 2 a different profile, enable auto-switch, switch to Desktop 2, then return to Desktop 1. Expect the original layout to be restored automatically.
+3. Switch several times, quit/reopen, then manually restore Original; verify the saved layout and automatic switching Off.
+4. Upgrade an older beta with a rolling backup but no saved Original. Confirm no switch is allowed until the baseline is deliberately saved. Check Restore Previous Dock, save the desired original, then enable automatic switching.
+5. Corrupt an isolated backup fixture: switching must fail safely. Do not modify a real user's saved backup for testing.
+
+## v2.0.13 Mission Control candidate
+1. With auto-switch enabled, open Mission Control; navigate between mapped desktops without exiting the overview. The Dock should not restart, and the menu can indicate a wait.
+2. Close Mission Control and wait for the final desktop to settle; verify only its profile applies. Repeat by rapidly reversing an ordinary Space swipe while the profile is preparing.
+3. Try while a cold profile is staging, and with pinned/external displays and Intel. If artifacts persist after refresh starts, disable auto-switch and report the reproduction; the OS check-to-restart race remains possible.
+4. On macOS 27 the developer verified the system WindowManager overlay appears with the spaces strip and full overview and disappears on exit; no window content or titles were captured. Automated regression simulates transitions; the candidate still requires real physical visual validation.
+
 ## v2.0.12 login-item verification
 - Automated mock coverage: off on fresh startup, explicit enable/disable, idempotence, pending approval/cancellation, external changes, failures/retry and unavailable status.
 - Manual test on installed app: enable Launch at Login, confirm System Settings > General > Login Items; log out and back in; toggle off and repeat. Do not register a temporary or disk-image copy. Re-test fast swipes on real Macs; restoring v2.0.10 does not resolve its known Dock-restart animation race.
 
 
-This version is an experimental beta for macOS 13 and later. It bundles dockutil and does not require Homebrew or Hammerspoon. It is not notarized. If your Mac blocks the app or displays an unexpected security warning, stop and let the developer know the exact message; do not change your Mac's security settings to accommodate the test. A developer can also build the reviewed source locally once it is available.
+This version is a local beta for macOS 13 and later. It bundles dockutil and does not require Homebrew or Hammerspoon. It is not notarized. If your Mac blocks the app or displays an unexpected security warning, stop and let the developer know the exact message; do not change your Mac's security settings to accommodate the test. A developer can also build the reviewed source locally once it is available.
 
 ## Quick test (5–10 minutes)
 1. Open the disk image and drag Dock Switcher Swift onto Applications (or unzip the ZIP and move the app there). Open Start Here.html for a plain-language guide. Launch the app from Applications and look for the small Dock icon in the menu bar.
-2. Click Manage Profiles and create a profile named Original. Choose it and click Capture current Dock. Confirm the captured profile shows your original Dock apps and spacers.
-3. Click Work or School in the app, wait two to three seconds and verify that the Dock apps have changed. Click Original to restore your preferred layout.
+2. Click Save Current Dock as Original in the menu. Confirm the current Dock is the intended default.
+3. Click Work or School in the app, wait two to three seconds and verify that the Dock apps have changed. Click Restore Original Dock to restore your preferred layout.
 4. Optional: use Mission Control to create or select two desktops. Open Manage Profiles, select a profile, use Assign desktop to map it to one of your desktops, then assign another profile to the other desktop.
 5. Enable Auto-switch with Spaces and swipe between those two desktops. Wait two to three seconds after each switch; try three switches and look for the correct Dock each time.
 6. With Manage Profiles open, swipe to a different desktop and return. Check the system menu bar remains visible and that the editor stays on the desktop where you opened it.
-7. Turn off Auto-switch and select Original to restore your Dock. Quit the app from its menu. If you encounter a mismatch, use Original before quitting and report it.
+7. Choose Restore Original Dock to disable Auto-switch and restore your Dock. Quit the app from its menu. If you encounter a mismatch, use Original before quitting and report it.
 
 A brief Dock flicker is expected because macOS relaunches its Dock process. Stop the test if the app behaves unexpectedly.
 
 ## Extra checks by device
 - **First-time or nontechnical user:** Can you unzip, find the icon, capture and restore your Dock without a developer's help? Note where the instructions are confusing.
 - **Intel Mac:** Verify the app opens on an Intel Mac with macOS 13 or later. Try manual switching and automatic switching. Report the macOS version and any compatibility/security warning.
-- **Multiple monitors:** Test the desktop picker on both displays. Map different desktops on each, switch focus between displays and check that the global Dock matches the focused mapped Space. Try pinning the external display and switching its desktops while another display has focus. Unplug and reconnect the monitor, confirming automatic switching pauses and resumes. The physical Dock is shared and its location is controlled by macOS. Test one unassigned desktop as well; it should not unexpectedly change the layout. Open the editor on one display and switch Spaces.
+- **Multiple monitors:** Test the desktop picker on both displays. Map different desktops on each, switch focus between displays and check that the global Dock matches the focused mapped Space. Try pinning the external display and switching its desktops while another display has focus. Unplug and reconnect the monitor, confirming automatic switching pauses and resumes. The physical Dock is shared and its location is controlled by macOS. Test one unassigned desktop as well; it should restore the saved original layout. Open the editor on one display and switch Spaces.
 - **Earlier Apple Silicon Mac:** Test on M1, M2, M3 or similar and record switch durations reported in the menu (prefer five switches, two seconds apart).
 
 ## Send feedback
@@ -74,6 +90,6 @@ Manual release gate still required: install and open the exact DMG on Intel and 
 
 ## Intel beta follow-up (December 30, 2026)
 
-Three reported visual/transition failures on an Intel i5 Mac: whole-screen blinking, desktop background glitching, and getting stuck between switches. MacBook Pro with 1.4 GHz quad-core Intel Core i5, Iris Plus Graphics 645, 8 GB memory and macOS Sequoia 15.8.5; tester confirms the v2.0.10 release. Security warning wording and manual versus automatic switching are still unconfirmed. Record manual vs automatic switching, time until visual completion, and status message. Compare the release candidate with the tested build; do not treat successful preference reads as a verified visual switch. These are open stable-release blockers until reproduced and resolved or disproved on real hardware. See [Known issues](KNOWN-ISSUES.md).
+Three reported visual/transition failures on an Intel i5 Mac: whole-screen blinking, desktop background glitching, and getting stuck between switches. MacBook Pro with 1.4 GHz quad-core Intel Core i5, Iris Plus Graphics 645, 8 GB memory and macOS Sequoia 15.8.5; tester confirms the v2.0.10 release. Security warning wording and manual versus automatic switching are still unconfirmed. Record manual vs automatic switching, time until visual completion, and status message. Compare the release candidate with the tested build; do not treat successful preference reads as a verified visual switch. These are open release blockers until reproduced and resolved or disproved on real hardware.
 
 Separate usability item: the flexible spacer option is not intuitive, not a functional defect; review the option and preserve existing saved spacer entries and Original Dock restoration compatibility.

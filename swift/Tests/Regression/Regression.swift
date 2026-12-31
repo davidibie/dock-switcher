@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import Darwin
 import DockCore
 
@@ -91,9 +92,15 @@ final class FakeDock: CommandRunning, @unchecked Sendable {
     func openSettings() { settingsCalls += 1 }
 }
 
+final class FakeVisualTransition: VisualTransitionReading, @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: VisualTransitionState = .clear
+    func set(_ state: VisualTransitionState) { lock.lock(); value=state; lock.unlock() }
+    func currentState() -> VisualTransitionState { lock.lock(); defer { lock.unlock() }; return value }
+}
 @main struct Audit {
     static let helper = ProcessInfo.processInfo.environment["AUDIT_HELPER"]!
-    @MainActor static func make(auto: Bool = false, bindings: Bool = true) throws -> (Controller, FakeDock, AuditSpaces, ProfileStore, URL) {
+    @MainActor static func make(auto: Bool = false, bindings: Bool = true, visual: any VisualTransitionReading = ClearVisualTransition(), settleInterval: TimeInterval = 0) throws -> (Controller, FakeDock, AuditSpaces, ProfileStore, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dock-audit-"+UUID().uuidString)
         let store = ProfileStore(url:dir.appendingPathComponent("profiles.json"))
         var s = ProfileState(profiles:[Profile(name:"A",apps:["/System/Applications/Notes.app"]),Profile(name:"B",apps:["/System/Applications/Calendar.app"]),Profile(name:"C",apps:["/System/Applications/Reminders.app"])],autoSwitch:auto)
@@ -102,7 +109,7 @@ final class FakeDock: CommandRunning, @unchecked Sendable {
         try store.save(s)
         let fake = FakeDock(helper:helper), space = AuditSpaces()
         let e = DockEngine(runner:fake,dockutil:helper,backupURL:dir.appendingPathComponent("backup.plist"))
-        return (Controller(folder:dir,engine:e,spaces:space),fake,space,store,dir)
+        return (Controller(folder:dir,engine:e,spaces:space,visual:visual,settleInterval:settleInterval),fake,space,store,dir)
     }
     @MainActor static func waitIdle(_ c: Controller) async {
         for _ in 0..<300 { if !c.busy { return }; try? await Task.sleep(for:.milliseconds(100)) }; fatalError("Controller did not become idle")
@@ -117,6 +124,87 @@ final class FakeDock: CommandRunning, @unchecked Sendable {
     static func rejects(_ operation: () throws -> Void) -> Bool { do { try operation(); return false } catch { return true } }
     @MainActor static func main() async throws {
         setbuf(stdout, nil)
+        do {
+            let a=CGRect(x:0,y:0,width:1710,height:1107), b=CGRect(x:1710,y:-120,width:1920,height:1080)
+            let dock=SystemOverlay(owner:"com.apple.dock",layer:20,bounds:a)
+            let cursor=SystemOverlay(owner:"com.apple.WindowManager",layer:0,bounds:CGRect(x:848,y:498,width:12,height:52))
+            let strip=SystemOverlay(owner:"com.apple.WindowManager",layer:14,bounds:CGRect(x:0,y:0,width:1710,height:130))
+            let overlay=SystemOverlay(owner:"com.apple.WindowManager",layer:19,bounds:a)
+            let second=SystemOverlay(owner:"com.apple.WindowManager",layer:19,bounds:b)
+            let small=SystemOverlay(owner:"com.apple.WindowManager",layer:19,bounds:CGRect(x:0,y:0,width:100,height:100))
+            let legacyBar=SystemOverlay(owner:"com.apple.dock",layer:18,bounds:CGRect(x:400,y:1030,width:900,height:77))
+            let launchpad=SystemOverlay(owner:"com.apple.dock",layer:28,bounds:a)
+            check("normal macOS 27 overlay is not Mission Control",SystemVisualTransition.classify([dock,cursor],displays:[a],modern:true) == .clear)
+            check("macOS 27 opening spaces strip pauses refresh",SystemVisualTransition.classify([dock,cursor,strip],displays:[a],modern:true) == .busy)
+            check("macOS 27 full overview pauses refresh",SystemVisualTransition.classify([dock,overlay],displays:[a],modern:true) == .busy)
+            check("secondary display overview pauses refresh",SystemVisualTransition.classify([dock,second],displays:[a,b],modern:true) == .busy)
+            check("tiny window-manager overlay does not block",SystemVisualTransition.classify([dock,small],displays:[a],modern:true) == .clear)
+            check("legacy Dock full-screen overlay and bar pause",SystemVisualTransition.classify([dock,legacyBar],displays:[a],modern:false) == .busy)
+            check("launchpad overlay pauses refresh",SystemVisualTransition.classify([dock,launchpad],displays:[a],modern:false) == .busy)
+            check("unavailable metadata is not assumed clear",SystemVisualTransition.classify([],displays:[a],modern:true) == .unavailable)
+            var settle=DesktopSettling()
+            check("first sample not stable",!settle.observe("1",now:0,interval:0.65).ready)
+            check("same Space within cooldown is not stable",!settle.observe("1",now:0.4,interval:0.65).ready)
+            check("same Space after cooldown is stable",settle.observe("1",now:0.7,interval:0.65).ready)
+            check("new Space resets cooldown",!settle.observe("2",now:0.8,interval:0.65).ready)
+            settle.reset()
+            check("overlay exit resets cooldown even for same Space",!settle.observe("2",now:1.8,interval:0.65).ready)
+            let gen=TransitionGeneration(), token=gen.current(); gen.invalidate()
+            check("new transition cancels captured transaction token",!gen.matches(token))
+        }
+        do {
+            let visual=FakeVisualTransition(); visual.set(.busy)
+            let (c,r,s,store,_)=try make(visual:visual)
+            c.setAuto(true); s.focused="2"; c.refreshSpace()
+            check("Mission Control blocks automatic writes and preserves preference",try !c.busy && r.log().0.isEmpty && r.restartCount()==0 && store.load().autoSwitch)
+            s.focused="3"; c.refreshSpace(); visual.set(.clear); c.refreshSpace(); await waitIdle(c)
+            check("overview exit applies only final mapped Space",try r.snapshot()==c.state.profiles[2].apps && r.restartCount()==1)
+            c.setAuto(false)
+        }
+        do {
+            let visual=FakeVisualTransition(), (c,r,space,store,_)=try make(visual:visual)
+            r.delayNextExport(); c.setAuto(true); c.refreshSpace()
+            try? await Task.sleep(for:.milliseconds(250))
+            space.focused="2"; visual.set(.busy); c.refreshSpace(); await waitIdle(c)
+            check("automatic in-flight stale target is cancelled during staging",try r.log().0.isEmpty && r.restartCount()==0 && store.load().autoSwitch)
+            space.focused="3"; visual.set(.clear); c.refreshSpace(); await waitIdle(c); c.setAuto(false)
+            check("deferred automatic request resumes only final desktop",try r.snapshot()==c.state.profiles[2].apps && r.restartCount()==1)
+        }
+        do {
+            let visual=FakeVisualTransition(), (c,r,_,_,_)=try make(visual:visual)
+            r.delayNextExport(); c.apply(c.state.profiles[0]); try? await Task.sleep(for:.milliseconds(250)); visual.set(.busy); await waitIdle(c)
+            check("Mission Control beginning during staging cancels manual refresh",r.log().0.isEmpty && r.restartCount()==0 && !c.recoveryPending)
+        }
+        do {
+            let (c,r,_,_,dir)=try make()
+            let original=c.state.profiles[0].apps, target=c.state.profiles[1].apps
+            r.replaceLayout(original)
+            let engine=DockEngine(runner:r,dockutil:helper,backupURL:dir.appendingPathComponent("safety-backup.plist"))
+            do { try engine.apply(target,forceRefresh:true,safe:{ r.log().0.isEmpty }); check("deferral expected",false) }
+            catch is DockSwitchDeferred { check("transition after write restores preferences without restarting",try r.snapshot()==original && r.restartCount()==0 && !engine.recoveryPending) }
+            catch { check("expected a safe deferral",false) }
+        }
+        do {
+            let visual=FakeVisualTransition(); let (c,r,s,_,_)=try make(visual:visual)
+            let a=c.state.profiles[0], target=c.state.profiles[2]
+            r.simulateRollbackFailure(); c.apply(a); await waitIdle(c)
+            r.clearFaults(); c.setAuto(true); s.focused="2"; c.refreshSpace()
+            let before=r.restartCount()
+            c.recover(keep:true); await waitIdle(c); c.refreshSpace()
+            check("explicit recovery keep does not auto-switch same desktop",try r.snapshot()==a.apps && r.restartCount()==before && !c.recoveryPending)
+            visual.set(.busy); c.refreshSpace(); visual.set(.clear); c.refreshSpace(); await waitIdle(c)
+            check("overview on same desktop does not override recovery keep",try r.snapshot()==a.apps && r.restartCount()==before)
+            s.focused="3"; c.refreshSpace(); await waitIdle(c); c.setAuto(false)
+            check("automatic switching resumes on different desktop after keep",try r.snapshot()==target.apps && r.restartCount()==before+1)
+        }
+        do {
+            let visual=FakeVisualTransition(); let (c,r,s,_,_)=try make(visual:visual,settleInterval:0.15)
+            c.setAuto(true); c.refreshSpace(); s.focused="2"; c.refreshSpace()
+            check("rapid reversal holds automatic restart until settled",!c.busy && r.restartCount()==0)
+            s.focused="3";c.refreshSpace();try? await Task.sleep(for:.milliseconds(220));c.refreshSpace()
+            await waitIdle(c);c.setAuto(false)
+            check("settled destination receives one restart",try r.snapshot()==c.state.profiles[2].apps && r.restartCount()==1)
+        }
         do {
             let service = FakeLoginItem(), model = LaunchAtLoginModel(service: service)
             check("login startup reads status without registering", model.state == .off && service.registerCalls == 0 && service.unregisterCalls == 0)
@@ -176,7 +264,7 @@ final class FakeDock: CommandRunning, @unchecked Sendable {
             let (c,r,s,_,_) = try make()
             let a=c.state.profiles[0],b=c.state.profiles[1]
             c.apply(a); c.setAuto(true); s.focused="2"; c.refreshSpace(); c.unbind("2"); await waitIdle(c); c.setAuto(false)
-            check("unbound queued automatic intent cancelled",try r.snapshot()==a.apps && !r.log().0.contains(b.apps))
+            check("unbound queued automatic intent cancelled and original restored",try r.snapshot().isEmpty && !r.log().0.contains(b.apps))
         }
         do {
             let (c,r,_,_,_) = try make()
@@ -344,6 +432,58 @@ final class FakeDock: CommandRunning, @unchecked Sendable {
                 let tiles=try engine.stage(entries:entries,from:["persistent-apps":[],"persistent-others":[]],in:dir)
                 check("real helper stages mixed/empty layout "+String(entries.count),try DockItems.parseTiles(["persistent-apps":tiles])==entries)
             }
+        }
+        check("read-only installer launch requires copying to Applications",InstallationPolicy.requiresInstallation(path:"/Volumes/Dock Switcher/Dock Switcher Swift.app",readOnly:true))
+        check("writable Applications copy allowed",!InstallationPolicy.requiresInstallation(path:"/Applications/Dock Switcher Swift.app",readOnly:false))
+        check("writable development build allowed",!InstallationPolicy.requiresInstallation(path:"/tmp/dist/Dock Switcher Swift.app",readOnly:false))
+        check("translocated installer launch requires installation",InstallationPolicy.requiresInstallation(path:"/private/var/folders/test/AppTranslocation/id/d/Dock Switcher Swift.app",readOnly:nil))
+        // A tester left Desktop 1 unassigned, switched to Desktop 2, then
+        // returned. Original and rolling previous snapshots must be distinct.
+        do {
+            let (c,r,space,_,dir)=try make()
+            let original=["/System/Applications/Mail.app","/System/Applications/Messages.app"]
+            r.replaceLayout(original); c.unbind("1")
+            c.setAuto(true); c.refreshSpace()
+            check("unassigned initial desktop stays unchanged",try r.snapshot()==original && r.restartCount()==0)
+            space.focused="2"; c.refreshSpace(); await waitIdle(c)
+            let baseline=dir.appendingPathComponent("original-dock.plist")
+            let saved=try Data(contentsOf:baseline)
+            check("first switch preserves immutable original",try DockItems.parseTiles(DockEngine.decode(saved))==original)
+            check("assigned desktop applies intended profile",try r.snapshot()==c.state.profiles[1].apps)
+            space.focused="1"; c.refreshSpace(); await waitIdle(c)
+            check("return to unassigned desktop restores original",try r.snapshot()==original && c.state.active==nil)
+            space.focused="3"; c.refreshSpace(); await waitIdle(c)
+            space.focused="1"; c.refreshSpace(); await waitIdle(c)
+            check("multiple switches cannot overwrite original",try Data(contentsOf:baseline)==saved && r.snapshot()==original)
+            c.setAuto(false); c.apply(c.state.profiles[1]); await waitIdle(c)
+            c.restoreSavedDock(); await waitIdle(c)
+            check("one-click original restoration after successful switch",try r.snapshot()==original && !c.state.autoSwitch)
+        }
+        do {
+            let (c,r,_,_,dir)=try make()
+            let prior=["/System/Applications/Mail.app"]
+            let current=["/System/Applications/Calendar.app"]
+            let backup=dir.appendingPathComponent("backup.plist")
+            let bytes=try DockEngine.encode(["persistent-apps":FakeDock.synthetic(prior)])
+            try bytes.write(to:backup); r.replaceLayout(current)
+            c.apply(c.state.profiles[0]); await waitIdle(c)
+            check("older installation pauses switches without confirmed original",try r.snapshot()==current && Data(contentsOf:backup)==bytes && !FileManager.default.fileExists(atPath:dir.appendingPathComponent("original-dock.plist").path))
+            c.restoreSavedDock(previous:true); await waitIdle(c)
+            check("explicit previous restore after completed switch",try r.snapshot()==prior && !c.state.autoSwitch)
+            let archives=try FileManager.default.contentsOfDirectory(atPath:dir.path).filter{$0.hasPrefix("previous-recovery-")}
+            check("previous restoration preserves old backup",archives.count==1 && (try? Data(contentsOf:dir.appendingPathComponent(archives.first ?? "missing")))==bytes)
+            c.saveOriginalDock(); await waitIdle(c)
+            check("explicit upgrade baseline saved from restored current Dock",c.originalAvailable)
+            c.apply(c.state.profiles[0]); await waitIdle(c)
+            c.restoreSavedDock(); await waitIdle(c)
+            check("upgraded installation can restore chosen baseline",try r.snapshot()==prior)
+        }
+        do {
+            let (c,r,_,_,dir)=try make()
+            let original=dir.appendingPathComponent("original-dock.plist")
+            try Data("bad backup".utf8).write(to:original)
+            c.apply(c.state.profiles[0]); await waitIdle(c)
+            check("corrupt original snapshot never permits preference write",try r.log().0.isEmpty && Data(contentsOf:original)==Data("bad backup".utf8))
         }
         print("Executed \(checked) regression checks; \(failures.count) failures")
         if !failures.isEmpty { exit(1) }

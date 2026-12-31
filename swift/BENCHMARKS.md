@@ -1,5 +1,8 @@
 # Performance and reliability benchmarks
 
+## v2.0.14 safety regression
+Verified 133 automated checks. Original snapshot and fallback restore testing are simulated; no new end-to-end animation or latency claim. Installer guard tested separately from historical timing benchmarks.
+
 ## Scope and environment
 
 These measurements report staged layout preparation and verified Dock preference updates, not the time required for the icons to finish visually rendering. The measurements were made on December 29, 2026 on one Apple M5 Mac with 16 GB RAM, macOS 27.0.1 (26A434), Release build of the native Swift 2.0.6 application where noted, and the bundled dockutil 3.1.3 helper. They are local engineering results, not estimates across all Mac models.
@@ -123,3 +126,7 @@ The preceding timings are historical measurements of earlier versions, not new l
 ## 2.0.10 verification results
 
 See [RELEASE-VERIFICATION.md](RELEASE-VERIFICATION.md) for the 79 passing checks, compatibility staging and candidate preparation observations.
+
+
+## v2.0.13 transition-safety policy
+The 650 ms Apple Silicon / 1 s Intel stability interval is a configured safety guard, not a new performance benchmark. It adds deliberate waiting before an automatic Dock write/restart. Earlier cache and verified preference timings remain historical; no new visual timing is claimed.

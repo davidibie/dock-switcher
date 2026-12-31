@@ -9,8 +9,8 @@ A standalone native macOS menu-bar app built with Swift and SwiftUI. This is a s
 
 ## Downloaded app
 
-[Downloads / prereleases](https://github.com/davidibie/dock-switcher/releases) · [Beta tester guide](TESTING.md) · [Known issues](KNOWN-ISSUES.md)
-Open the disk image, drag Dock Switcher Swift.app onto the Applications folder, and open the app from Applications. Alternatively, unzip the ZIP and move the app to Applications. Open Start Here.html for a beginner-friendly walkthrough. Technical documentation is organized in the Documentation folder. Set up profiles and assign your own desktops in Manage profiles. Existing profile data is stored locally; the download does not contain the developer's personal settings. This is an experimental beta, not a stable release. The beta is locally ad-hoc signed, not notarized or distributed through the App Store. macOS may require the developer to obtain notarization before smooth public distribution.
+[Beta tester guide](TESTING.md)
+Open the disk image, drag Dock Switcher Swift.app onto the Applications folder, and open the app from Applications; then eject the mounted disk image. A read-only installer copy prompts you to install first instead of starting the controller. Alternatively, unzip the ZIP and move the app to Applications. Open Start Here.html for a beginner-friendly walkthrough. Technical documentation is organized in the Documentation folder. Set up profiles and assign your own desktops in Manage profiles. Existing profile data is stored locally; the download does not contain the developer's personal settings. The beta is locally ad-hoc signed, not notarized or distributed through the App Store. macOS may require the developer to obtain notarization before smooth public distribution.
 
 ## Launch at Login
 Open the menu-bar icon and toggle **Launch at Login**. Install the app in Applications first for a stable path. macOS manages this preference independently of Dock profiles; if approval is needed, the menu shows that status and links to Login Items. Disable the toggle to stop automatic launch. No registration is performed unless the user explicitly enables it.
@@ -22,6 +22,14 @@ UNIVERSAL_BUILD=1 ./build-app.sh
 open 'dist/Dock Switcher Swift.app'
 ```
 A fresh install does not apply a profile automatically. On a later launch with auto-switch enabled, the app checks the current mapped desktop and reconciles its layout. The first launch copies legacy profiles if they are found in the original project, otherwise starts with three defaults. Numeric Space bindings are imported once from the legacy Lua configuration without executing it. The new app uses its own Application Support folder. A menu-bar picker applies profiles; Manage profiles opens the nonactivating editor panel. It stays on the desktop where opened and does not take ownership of the system menu bar. Create, rename, delete, add/remove/reorder apps and spacers, capture the current Dock, import/export JSON profiles, and bind a focused Space or select a desktop by its Mission Control order. Space identifiers can change when desktops are recreated, so the editor labels invalid mappings as stale and lets you reassign them. The app requires explicit confirmation to capture, delete or import. Auto-switch is off by default for imported/default profiles.
+
+## Protecting your original Dock
+Before its first actual change, Dock Switcher safely saves a separate Original Dock snapshot; future switches never overwrite it. Use **Save Current Dock as Original…** to confirm your baseline proactively. When automatic switching is enabled, unassigned desktops restore that baseline instead of retaining the previous profile. The apps section is shared across Spaces; folders and other Dock preferences are untouched.
+
+If upgrading from an earlier version that already has a rolling backup, switching pauses until you confirm a baseline. **Restore Previous Dock…** restores the pre-switch backup even after a successful switch; it may not be your original. Check the result, then choose **Save Current Dock as Original…**. **Restore Original Dock…** restores the permanent snapshot and disables automatic switching. Both explicit restoration choices preserve recovery data. If an original snapshot is invalid, the app refuses further writes instead of replacing it.
+
+## Mission Control safety
+Automatic switching waits until a mapped desktop is stable and the system overview has closed. It rechecks state immediately before applying preferences and restarting the Dock; if the overview opens mid-preparation, the operation is postponed. This uses only system overlay geometry, not screenshots or window titles, and requests no new permissions. A new gesture can still start between the last check and the OS restart; rapid-swipe and Intel physical validation remain required.
 
 ## Extended displays
 
@@ -44,7 +52,7 @@ A Dock restart can briefly flicker or unminimize windows. Dock's preferences sch
 
 - Warm layout preparation: below 1 ms in three original local profiles; independently reproduced with synthetic profiles at 0.37–1.94 ms.
 - Seven final application switches had a median verified apply duration of 1.862 seconds (preference-level, not screen-render latency).
-- 92 automated checks passed (31 core and 61 regression, including 13 mocked login-item checks); five consecutive controlled live switches matched the intended layout in v2.0.6. Multi-display visual validation and independent hardware testing remain pending.
+- 133 automated checks passed (31 core, 98 regression and 4 installer-policy checks); five consecutive controlled live switches matched the intended layout in v2.0.6. Multi-display visual validation and independent hardware testing remain pending.
 
 [Benchmark details and reproduction](BENCHMARKS.md) · [Changelog](CHANGELOG.md)
 

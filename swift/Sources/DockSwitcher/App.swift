@@ -21,18 +21,30 @@ import ServiceManagement
     private let store: ProfileStore
     private let engine: DockEngine
     private let spaces: any SpaceReading
+    private let visual: any VisualTransitionReading
+    private let settleInterval: TimeInterval
+    private let transitionGeneration = TransitionGeneration()
+    private let manualTransitionGeneration = TransitionGeneration()
+    private var settling = DesktopSettling()
     private var storeBytes: Data?
     private struct SwitchIntent {
-        let id: UUID
+        let id: UUID?
         let automatic: Bool
         let space: String?
+        var previous = false
     }
     private var pending: SwitchIntent?
+    private var suppressedAutomaticSpace: String?
     private var failedSpace: String?
     private var failureCount = 0
     private var retryAfter = 0.0
     @Published private(set) var recoveryPending = false
     @Published var confirmKeepDock = false
+    @Published private(set) var originalAvailable = false
+    @Published private(set) var previousAvailable = false
+    @Published var confirmOriginalCapture = false
+    @Published var confirmPreviousRestore = false
+    @Published var confirmOriginalRestore = false
     private var pendingEdits: Bool = false
     private var notification: NSObjectProtocol?
     private var debounce: Task<Void, Never>?
@@ -45,13 +57,21 @@ import ServiceManagement
     convenience init() {
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Dock Switcher Swift")
         self.init(folder: folder, engine: DockEngine(backupURL: folder.appendingPathComponent("last-dock-backup.plist")),
-                  spaces: SpaceReader(), legacyFolder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Projects/dock-switcher"))
+                  spaces: SpaceReader(), visual: SystemVisualTransition(), settleInterval: Self.productionSettleInterval, legacyFolder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Projects/dock-switcher"))
     }
-    init(folder: URL, engine: DockEngine, spaces: any SpaceReading, legacyFolder: URL? = nil) {
+    private static var productionSettleInterval: TimeInterval {
+        #if arch(x86_64)
+        return 1.0
+        #else
+        return 0.65
+        #endif
+    }
+    init(folder: URL, engine: DockEngine, spaces: any SpaceReading, visual: any VisualTransitionReading = ClearVisualTransition(), settleInterval: TimeInterval = 0, legacyFolder: URL? = nil) {
         store = ProfileStore(url: folder.appendingPathComponent("profiles.json"))
         self.engine = engine
-        self.spaces = spaces
+        self.spaces = spaces; self.visual = visual; self.settleInterval = settleInterval
         recoveryPending = engine.recoveryPending
+        originalAvailable = engine.hasOriginal; previousAvailable = engine.hasPrevious
         if FileManager.default.fileExists(atPath: store.url.path) {
             do {
                 storeBytes = try store.currentBytes()
@@ -70,7 +90,10 @@ import ServiceManagement
         }
         editorSelection = state.profiles.first?.id
         notification = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.scheduleSpaceCheck() }
+            Task { @MainActor in
+                self?.manualTransitionGeneration.invalidate()
+                self?.scheduleSpaceCheck()
+            }
         }
         prewarmProfiles()
         if state.autoSwitch { startPolling() }
@@ -96,6 +119,7 @@ import ServiceManagement
             state = next; pendingEdits = false
             if mappingChanged {
                 if pending?.automatic == true { pending = nil }
+                transitionGeneration.invalidate(); settling.reset(); suppressedAutomaticSpace = nil
                 observation.reset(); failedSpace = nil; failureCount = 0; retryAfter = 0
                 if state.autoSwitch { scheduleSpaceCheck() }
             }
@@ -185,34 +209,66 @@ import ServiceManagement
     }
     private func submit(_ intent: SwitchIntent) {
         guard !pendingEdits else { message = "Import or repair the unreadable saved profiles before applying."; return }
-        guard let profile = state.profiles.first(where: { $0.id == intent.id }) else { return }
+        let profile = state.profiles.first(where: { $0.id == intent.id })
+        guard intent.id == nil || profile != nil else { return }
+        let name = profile?.name ?? (intent.previous ? "previous Dock" : "Original Dock")
         if intent.automatic {
             guard state.autoSwitch, let space = intent.space,
-                  (try? currentOrdinarySpace()) == space, state.spaceBindings[space] == profile.id else { return }
+                  (try? currentOrdinarySpace()) == space, state.spaceBindings[space] == intent.id else { return }
         }
         if busy {
-            if pending?.automatic == false && intent.automatic { return }
-            pending = intent; message = "Queued \(profile.name)."; return
+            if intent.automatic { return }
+            pending = intent; message = "Queued \(name)."; return
+        }
+        guard visual.currentState() == .clear else {
+            if intent.automatic { pauseAutoSwitch("Waiting for Mission Control or desktop animation to finish.") }
+            else { message = "Wait until Mission Control and desktop animations finish, then try again." }
+            return
         }
         guard !engine.recoveryPending else { recoveryPending = true; message = "Resolve the interrupted switch before applying another profile."; return }
         do {
             guard try store.currentBytes() == storeBytes else { message = "Profiles changed in another instance. Reopen Dock Switcher before switching."; return }
         } catch { message = error.localizedDescription; return }
-        busy = true; message = "Applying \(profile.name)…"; let start = ProcessInfo.processInfo.systemUptime
+        if profile != nil && !engine.hasOriginal && engine.hasPrevious {
+            message = "Save an Original Dock before switching. Restore the previous Dock first if needed."
+            return
+        }
+        busy = true; message = "Applying \(name)…"; let start = ProcessInfo.processInfo.systemUptime
         let engine = self.engine
+        let visual = self.visual, generation = intent.automatic ? transitionGeneration : manualTransitionGeneration, token = generation.current()
+        let spaces = self.spaces, display = state.followDisplayID, expected = intent.space
+        let safe: @Sendable () -> Bool = {
+            guard generation.matches(token), visual.currentState() == .clear else { return false }
+            if let expected {
+                guard let topology = try? spaces.displays(),
+                      topology.flatMap(\.desktops).contains(where: { $0.id == expected }) else { return false }
+                let actual = display.flatMap { SpaceReader.spaceForDisplay($0, in: topology) } ?? (display == nil ? try? spaces.focusedID() : nil)
+                guard actual == expected else { return false }
+            }
+            return generation.matches(token)
+        }
         Task {
-            let outcome = await Task.detached(priority: .userInitiated) { Result { try engine.apply(profile.apps, forceRefresh: !intent.automatic) } }.value
+            let outcome = await Task.detached(priority: .userInitiated) { Result {
+                if let profile { try engine.apply(profile.apps, forceRefresh: !intent.automatic, safe: safe) }
+                else if intent.previous { try engine.restorePrevious(safe: safe) }
+                else { try engine.restoreOriginal(safe: safe) }
+            } }.value
             recoveryPending = engine.recoveryPending
+            originalAvailable = engine.hasOriginal; previousAvailable = engine.hasPrevious
             switch outcome {
             case .success:
                 failedSpace = nil; failureCount = 0; retryAfter = 0
                 var next = state
-                next.active = state.profiles.first(where: { $0.id == profile.id })?.apps == profile.apps ? profile.id : nil
+                next.active = profile.flatMap { p in state.profiles.first(where: { $0.id == p.id })?.apps == p.apps ? p.id : nil }
                 if persist(next) {
                     let elapsed = ProcessInfo.processInfo.systemUptime - start
-                    message = "Applied \(profile.name) in \(String(format: "%.2f", elapsed)) s."
+                    message = "Applied \(name) in \(String(format: "%.2f", elapsed)) s."
                     log.info("Profile applied in \(elapsed, privacy: .public) seconds")
                 } else { state.active = nil }
+            case .failure(let error) where error is DockSwitchDeferred:
+                observation.reset()
+                settling.reset()
+                message = intent.automatic ? "Dock refresh postponed until desktop movement stops." : "Dock refresh cancelled during desktop movement. Try again when settled."
             case .failure(let error):
                 var next = state; next.active = nil
                 if persist(next) { message = error.localizedDescription } else { state.active = nil }
@@ -231,6 +287,27 @@ import ServiceManagement
         busy = false
         let next = pending; pending = nil
         if let next { submit(next) }
+        if !busy && state.autoSwitch { refreshSpace() }
+    }
+    func saveOriginalDock() {
+        guard !busy, !recoveryPending, !originalAvailable else { return }
+        if state.autoSwitch { setAuto(false); guard !state.autoSwitch else { return } }
+        busy = true
+        let engine = self.engine
+        Task {
+            let result = await Task.detached { Result { try engine.saveOriginal() } }.value
+            originalAvailable = engine.hasOriginal; previousAvailable = engine.hasPrevious
+            switch result {
+            case .success: message = "Original Dock saved permanently."
+            case .failure(let error): message = error.localizedDescription
+            }
+            observation.reset(); finishOperation()
+        }
+    }
+    func restoreSavedDock(previous: Bool = false) {
+        guard !busy, !recoveryPending else { return }
+        if state.autoSwitch { setAuto(false); guard !state.autoSwitch else { return } }
+        submit(SwitchIntent(id: nil, automatic: false, space: nil, previous: previous))
     }
     func capture(_ profile: Profile) {
         guard !busy else { message = "Wait for the current switch to finish."; return }
@@ -254,9 +331,13 @@ import ServiceManagement
     func recover(keep: Bool) {
         guard !busy else { return }
         busy = true
-        let engine = self.engine
+        let engine = self.engine, visual = self.visual
+        let generation = manualTransitionGeneration, token = generation.current()
         Task {
-            let result = await Task.detached { Result { if keep { try engine.keepCurrentDock() } else { try engine.restoreRecovery() } } }.value
+            let result = await Task.detached { Result {
+                if keep { try engine.keepCurrentDock() }
+                else { try engine.restoreRecovery(safe: { generation.matches(token) && visual.currentState() == .clear }) }
+            } }.value
             recoveryPending = engine.recoveryPending
             switch result {
             case .success:
@@ -264,7 +345,10 @@ import ServiceManagement
                 if persist(next) { message = keep ? "Current Dock kept. Recovery backup archived." : "Previous Dock restored and verified." }
                 failedSpace = nil; failureCount = 0; retryAfter = 0
                 observation.reset()
-                _ = observation.shouldApply(enabled: state.autoSwitch, space: try? currentOrdinarySpace())
+                // Respect the explicit recovery choice on this desktop even
+                // when Mission Control opens/closes or a polling tick follows.
+                suppressedAutomaticSpace = try? currentOrdinarySpace()
+                _ = observation.shouldApply(enabled: state.autoSwitch, space: suppressedAutomaticSpace)
             case .failure(let error): message = error.localizedDescription
             }
             pending = nil; finishOperation()
@@ -326,8 +410,29 @@ import ServiceManagement
                 if persist(next) { message = "Mapped Space \(space)." }
                 return
             }
-            if autoSwitchPauseReason != nil { autoSwitchPauseReason = nil }
             guard state.autoSwitch, !recoveryPending else { return }
+            if !engine.hasOriginal && engine.hasPrevious {
+                if autoSwitchPauseReason != "Save your Original Dock to resume automatic switching." {
+                    autoSwitchPauseReason = "Save your Original Dock to resume automatic switching."
+                }
+                return
+            }
+            if let suppressed = suppressedAutomaticSpace {
+                if space == suppressed { return }
+                suppressedAutomaticSpace = nil
+            }
+            guard visual.currentState() == .clear else {
+                pauseAutoSwitch("Waiting for Mission Control or desktop animation to finish.")
+                return
+            }
+            let stable = settling.observe(space, now: ProcessInfo.processInfo.systemUptime, interval: settleInterval)
+            if stable.changed { transitionGeneration.invalidate(); observation.reset(); if pending?.automatic == true { pending = nil } }
+            guard stable.ready else {
+                if autoSwitchPauseReason != "Waiting for desktop to settle." { autoSwitchPauseReason = "Waiting for desktop to settle." }
+                return
+            }
+            if autoSwitchPauseReason != nil { autoSwitchPauseReason = nil }
+            guard !busy else { return }
             if failedSpace != space { failedSpace = nil; failureCount = 0; retryAfter = 0 }
             let changed = observation.shouldApply(enabled: true, space: space)
             let retry = failedSpace == space && failureCount > 0 && failureCount < 3 && !busy && ProcessInfo.processInfo.systemUptime >= retryAfter
@@ -336,7 +441,11 @@ import ServiceManagement
                 submit(SwitchIntent(id: id, automatic: true, space: space))
             } else {
                 if pending?.automatic == true { pending = nil }
-                message = "Space \(space) is not mapped. Bind it in Manage profiles."
+                if engine.hasOriginal {
+                    submit(SwitchIntent(id: nil, automatic: true, space: space))
+                } else {
+                    message = "Unassigned desktop: current Dock unchanged until your Original Dock is saved."
+                }
             }
         } catch {
             if profileID != nil || !state.autoSwitch { message = error.localizedDescription }
@@ -348,25 +457,27 @@ import ServiceManagement
     private func pauseAutoSwitch(_ reason: String) {
         guard state.autoSwitch else { return }
         _ = observation.shouldApply(enabled: true, space: nil)
+        settling.reset(); transitionGeneration.invalidate(); manualTransitionGeneration.invalidate()
         if pending?.automatic == true { pending = nil }
         if autoSwitchPauseReason != reason { autoSwitchPauseReason = reason }
     }
     private func stopAutoSwitch() {
         polling?.invalidate(); polling = nil; debounce?.cancel()
         observation.reset(); autoSwitchPauseReason = nil
+        settling.reset(); transitionGeneration.invalidate(); suppressedAutomaticSpace = nil
         failedSpace = nil; failureCount = 0; retryAfter = 0
         if pending?.automatic == true { pending = nil }
     }
     private func startPolling() {
         polling?.invalidate()
-        observation.reset()
-        polling = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
+        observation.reset(); settling.reset(); transitionGeneration.invalidate(); suppressedAutomaticSpace = nil
+        polling = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.state.autoSwitch else { return }
                 self.refreshSpace()
             }
         }
-        polling?.tolerance = 0.1
+        polling?.tolerance = 0.05
     }
     func setAuto(_ enabled: Bool) {
         var next = state; next.autoSwitch = enabled; guard persist(next) else { return }
@@ -405,6 +516,9 @@ import ServiceManagement
     }
     func unbind(_ key: String) { var next = state; next.spaceBindings.removeValue(forKey: key); persist(next) }
     private func scheduleSpaceCheck() {
+        // Any automatic remapping or notification invalidates auto work.
+        // Manual work is invalidated only by a real desktop/overlay transition.
+        transitionGeneration.invalidate(); settling.reset(); observation.reset()
         guard state.autoSwitch else { return }
         debounce?.cancel()
         debounce = Task {
@@ -445,7 +559,7 @@ enum LoginItemState: Equatable { case off, on, approvalNeeded, unavailable }
     private let service: any LoginItemService
     init(service: any LoginItemService) { self.service = service; refresh() }
     var requested: Bool { state == .on || state == .approvalNeeded }
-    func refresh() { state = service.state }
+    func refresh() { let updated = service.state; if updated != state { state = updated } }
     func setEnabled(_ enabled: Bool) {
         error = nil
         refresh()
@@ -505,6 +619,16 @@ struct MenuView: View {
             if let error = login.error {
                 Text(error).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            if !controller.recoveryPending {
+                if controller.originalAvailable {
+                    Button("Restore Original Dock…") { controller.confirmOriginalRestore = true }.disabled(controller.busy)
+                } else {
+                    Button("Save Current Dock as Original…") { controller.confirmOriginalCapture = true }.disabled(controller.busy)
+                }
+                if controller.previousAvailable {
+                    Button("Restore Previous Dock…") { controller.confirmPreviousRestore = true }.disabled(controller.busy)
+                }
+            }
             Button("Manage profiles…") { controller.showManageProfiles() }
                 .keyboardShortcut(",", modifiers: .command)
             if let text = controller.message { Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
@@ -522,6 +646,18 @@ struct MenuView: View {
                 if !Task.isCancelled { login.refresh() }
             }
         }
+        .alert("Save your current Dock as Original?", isPresented: $controller.confirmOriginalCapture) {
+            Button("Save Original Dock") { controller.saveOriginalDock() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Check that this is the layout you want on every unassigned desktop. Automatic switching will turn off until you re-enable it. The saved original is kept separately from switching backups.") }
+        .alert("Restore your Original Dock?", isPresented: $controller.confirmOriginalRestore) {
+            Button("Restore Original Dock") { controller.restoreSavedDock() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Automatic switching will turn off and your saved Original Dock will replace the apps section.") }
+        .alert("Restore the previous Dock?", isPresented: $controller.confirmPreviousRestore) {
+            Button("Restore Previous Dock") { controller.restoreSavedDock(previous: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("This restores the layout immediately before the last switch, not necessarily your original layout. Automatic switching will turn off.") }
         .alert("Keep the current Dock?", isPresented: $controller.confirmKeepDock) {
             Button("Keep current Dock") { controller.recover(keep: true) }
             Button("Cancel", role: .cancel) {}
@@ -639,6 +775,17 @@ struct ProfileEditor: View {
 
 @main struct DockSwitcherApp: App {
     @StateObject private var controller = Controller()
+    init() {
+        if InstallationPolicy.requiresInstallation(bundle: Bundle.main.bundleURL) {
+            let alert = NSAlert()
+            alert.messageText = "Install Dock Switcher first"
+            alert.informativeText = "You're opening an installer or read-only copy. Drag Dock Switcher Swift.app into Applications in Finder, then open the Applications copy. You can eject the disk image afterward. Your saved profiles stay on your Mac."
+            alert.addButton(withTitle: "Quit")
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            alert.runModal()
+            exit(0)
+        }
+    }
     var body: some Scene {
         MenuBarExtra("Dock Switcher", systemImage: "dock.rectangle") { MenuView(controller: controller) }.menuBarExtraStyle(.window)
     }

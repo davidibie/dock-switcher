@@ -1,15 +1,17 @@
 # Dock Switcher
 
-**Native SwiftUI v2.0.12 (experimental beta)** is a self-contained universal macOS app: no Hammerspoon or Homebrew dependency installation required. Includes a graphical profile editor, automatic Space mapping, verified Dock updates, and a cached layout engine.
+**Native SwiftUI v2.0.14 (public beta)** is a self-contained universal macOS app: no Hammerspoon or Homebrew dependency installation required. Includes a graphical profile editor, automatic Space mapping, verified Dock updates, and a cached layout engine.
 
-- [Download / prereleases](https://github.com/davidibie/dock-switcher/releases)
+- [Download v2.0.14 (universal macOS DMG)](https://github.com/davidibie/dock-switcher/releases/tag/v2.0.14-beta)
 - [Known issues and safe recovery](swift/KNOWN-ISSUES.md)
 - [Native Swift project and setup](swift/README.md)
 - [Performance and reliability benchmarks](swift/BENCHMARKS.md)
 - [Changelog](swift/CHANGELOG.md)
 - [Release-candidate verification](swift/RELEASE-VERIFICATION.md)
 
-The beta targets macOS 13+ and includes both Apple Silicon and Intel architectures. 92 automated checks passed; real Intel, multi-display, rapid-swipe and login/reboot validation is incomplete. The installer is ad-hoc signed, not notarized. If macOS blocks the app or reports that it is damaged/malware, stop rather than bypass security. Build the reviewed source locally if preferred.
+The beta targets macOS 13+ and includes both Apple Silicon and Intel architectures. 133 automated checks passed (31 core, 98 regression, 4 installer-policy). The public beta preserves an independent Original Dock snapshot, restores it on unassigned desktops, and prevents launching from the mounted installer. Real Intel, multi-display, rapid-swipe and login/reboot validation is incomplete. The installer is ad-hoc signed, not notarized. If macOS blocks the app or reports that it is damaged/malware, stop rather than bypass security. Build the reviewed source locally if preferred.
+
+To install, open the DMG, drag the app to Applications, open the installed copy, and eject the image. Before enabling automatic switching, confirm your Original Dock. Existing beta users should inspect or restore their previous backup before saving the original. See the [tester guide](swift/TESTING.md).
 
 The original Lua/Hammerspoon version below remains included for legacy users. Do not enable both applications' auto-switching at the same time.
 

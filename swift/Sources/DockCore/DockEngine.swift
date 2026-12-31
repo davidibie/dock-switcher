@@ -143,6 +143,49 @@ public struct DockEngine: DockOperating {
     }
     public func apply(_ entries: [String]) throws { try apply(entries, forceRefresh: false) }
     private var journalURL: URL { backupURL.appendingPathExtension("pending") }
+    public var originalURL: URL { backupURL.deletingLastPathComponent().appendingPathComponent("original-dock.plist") }
+    public var hasOriginal: Bool { FileManager.default.fileExists(atPath: originalURL.path) }
+    public var hasPrevious: Bool { FileManager.default.fileExists(atPath: backupURL.path) }
+    // This snapshot is independent of the rolling transaction backup and is never
+    // replaced by subsequent switches. Existing installs must choose their baseline.
+    public func saveOriginal() throws {
+        try withTransaction {
+            guard !recoveryPending else { throw DockError.command("Resolve recovery before saving the Original Dock.") }
+            guard !hasOriginal else { return }
+            let snapshot = try readLive()
+            _ = try DockItems.parseTiles(snapshot)
+            try writeOriginal(snapshot)
+        }
+    }
+    private func writeOriginal(_ snapshot: [String: Any]) throws {
+        let temporary = originalURL.deletingLastPathComponent().appendingPathComponent(".original-\(UUID()).tmp")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try Self.encode(snapshot).write(to: temporary, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
+        // An atomic hard link publishes the complete snapshot without replacing
+        // an existing original, even if a separate process wrote one.
+        guard link(temporary.path, originalURL.path) == 0 else {
+            throw DockError.command("Could not safely preserve the Original Dock. Nothing changed.")
+        }
+    }
+    public func restoreOriginal(safe: @Sendable () -> Bool = { true }) throws {
+        try withTransaction {
+            guard hasOriginal else { throw DockError.invalid("No Original Dock saved. Save your desired layout first.") }
+            let snapshot = try Self.decode(Data(contentsOf: originalURL))
+            try applyLocked(try DockItems.parseTiles(snapshot), exact: snapshot["persistent-apps"] as? [[String: Any]], forceRefresh: false, allowMissingOriginal: true, safe: safe)
+        }
+    }
+    public func restorePrevious(safe: @Sendable () -> Bool = { true }) throws {
+        try withTransaction {
+            guard hasPrevious, !recoveryPending else { throw DockError.invalid("No completed-switch backup available. Resolve any interrupted switch first.") }
+            let snapshot = try Self.decode(Data(contentsOf: backupURL))
+            let entries = try DockItems.parseTiles(snapshot)
+            guard safe() else { throw DockSwitchDeferred() }
+            let archived = backupURL.deletingLastPathComponent().appendingPathComponent("previous-recovery-\(UUID()).plist")
+            try FileManager.default.copyItem(at: backupURL, to: archived)
+            try applyLocked(entries, exact: snapshot["persistent-apps"] as? [[String: Any]], forceRefresh: false, allowMissingOriginal: true, safe: safe)
+        }
+    }
     public var recoveryPending: Bool { FileManager.default.fileExists(atPath: journalURL.path) }
     private func withTransaction<T>(_ body: () throws -> T) throws -> T {
         try FileManager.default.createDirectory(at: backupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -160,22 +203,33 @@ public struct DockEngine: DockOperating {
         }
         return actual
     }
-    private func restartAndVerify(_ expected: [String]) throws {
+    private func restartAndVerify(_ expected: [String], safe: @Sendable () -> Bool = { true }) throws {
         _ = try requireLayout([expected])
+        guard safe() else { throw DockSwitchDeferred() }
         _ = try runner.run("/usr/bin/killall", ["-KILL", "Dock"])
         Thread.sleep(forTimeInterval: 1.6)
         _ = try requireLayout([expected])
         Thread.sleep(forTimeInterval: 0.15)
         _ = try requireLayout([expected])
     }
-    public func apply(_ entries: [String], forceRefresh: Bool) throws {
+    public func apply(_ entries: [String], forceRefresh: Bool, safe: @Sendable () -> Bool = { true }) throws {
         try withTransaction {
+            try applyLocked(try DockItems.validate(entries), exact: nil, forceRefresh: forceRefresh, allowMissingOriginal: false, safe: safe)
+        }
+    }
+    private func applyLocked(_ entries: [String], exact: [[String: Any]]?, forceRefresh: Bool, allowMissingOriginal: Bool, safe: @Sendable () -> Bool) throws {
             guard !recoveryPending else { throw DockError.command("An earlier switch needs recovery. Use the recovery controls before switching again.") }
-            let entries = try DockItems.validate(entries)
+            guard safe() else { throw DockSwitchDeferred() }
             let snapshot = try readLive()
             let original = try DockItems.parseTiles(snapshot)
             if !forceRefresh, original == entries { return }
-            let tiles = try preparedTiles(entries).tiles
+            if hasOriginal {
+                _ = try DockItems.parseTiles(Self.decode(Data(contentsOf: originalURL)))
+            }
+            if !hasOriginal && hasPrevious && !allowMissingOriginal {
+                throw DockError.command("Save an Original Dock before switching. Restore the previous Dock first if needed.")
+            }
+            let tiles = try exact ?? preparedTiles(entries).tiles
             let latest = try readLive()
             guard try DockItems.parseTiles(latest) == original,
                   let previous = latest["persistent-apps"] as? [[String: Any]] else {
@@ -184,13 +238,35 @@ public struct DockEngine: DockOperating {
             // Check again immediately before recording and committing; defaults has
             // no compare-and-swap API, so a tiny unavoidable OS-level race remains.
             _ = try requireLayout([original])
+            guard safe() else { throw DockSwitchDeferred() }
+            // Record the first untouched layout before any live preference mutation.
+            // Never treat an upgraded user's rolling backup as their original.
+            if !hasOriginal && !hasPrevious {
+                try writeOriginal(latest)
+            }
             try Self.encode(latest).write(to: backupURL, options: .atomic)
             try JSONEncoder().encode(entries).write(to: journalURL, options: .atomic)
             do {
                 _ = try requireLayout([original])
+                guard safe() else { throw DockSwitchDeferred() }
                 try writeTiles(tiles, domain: "com.apple.dock")
-                try restartAndVerify(entries)
+                try restartAndVerify(entries, safe: safe)
                 try FileManager.default.removeItem(at: journalURL)
+            } catch is DockSwitchDeferred {
+                // No restart has occurred: if preferences were staged, undo only
+                // our write. A new Dock kill during Mission Control is worse.
+                do {
+                    let actual = try requireLayout([original, entries])
+                    if actual != original {
+                        _ = try requireLayout([entries])
+                        try writeTiles(previous, domain: "com.apple.dock")
+                    }
+                    _ = try requireLayout([original])
+                    try FileManager.default.removeItem(at: journalURL)
+                } catch {
+                    throw DockError.command("Refresh deferred but preferences could not be restored safely. Backup retained. " + error.localizedDescription)
+                }
+                throw DockSwitchDeferred()
             } catch {
                 let initial = error
                 do {
@@ -198,11 +274,11 @@ public struct DockEngine: DockOperating {
                     if actual != original {
                         _ = try requireLayout([entries])
                         try writeTiles(previous, domain: "com.apple.dock")
-                        try restartAndVerify(original)
+                        try restartAndVerify(original, safe: safe)
                     } else {
                         // A failed attempt may have changed the visual Dock even
                         // when preferences reverted. Verify after a restart.
-                        try restartAndVerify(original)
+                        try restartAndVerify(original, safe: safe)
                     }
                     try FileManager.default.removeItem(at: journalURL)
                 } catch {
@@ -210,13 +286,13 @@ public struct DockEngine: DockOperating {
                 }
                 throw DockError.command("Switch failed; previous Dock restored. \(initial.localizedDescription)")
             }
-        }
     }
     // Explicit recovery only. Never overwrite a layout that differs from both
     // the saved original and the interrupted target.
-    public func restoreRecovery() throws {
+    public func restoreRecovery(safe: @Sendable () -> Bool = { true }) throws {
         try withTransaction {
             guard recoveryPending else { return }
+            guard safe() else { throw DockSwitchDeferred() }
             let original = try Self.decode(Data(contentsOf: backupURL))
             let entries = try DockItems.parseTiles(original)
             let target = try JSONDecoder().decode([String].self, from: Data(contentsOf: journalURL))
@@ -226,7 +302,7 @@ public struct DockEngine: DockOperating {
                 _ = try requireLayout([target])
                 try writeTiles(tiles, domain: "com.apple.dock")
             }
-            try restartAndVerify(entries)
+            try restartAndVerify(entries, safe: safe)
             try FileManager.default.removeItem(at: journalURL)
         }
     }

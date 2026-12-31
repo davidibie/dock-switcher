@@ -1,12 +1,26 @@
 # Changelog
 
+## 2.0.14 — Original Dock protection
+- Tester reported returning to an unassigned desktop after an assigned desktop switch left the new shared Dock layout in place. Previously, the rolling backup could be replaced by a subsequent successful switch; the tester had to recover it manually.
+- Preserve a separate immutable Original Dock snapshot before the first actual Dock modification. When auto-switch is on, unassigned ordinary desktops restore that baseline. Explicit menu actions save, restore the original, or restore the previous completed-switch backup; explicit restores disable auto-switch.
+- Existing installations with a prior backup but no confirmed original pause switching until the user deliberately saves a baseline. Never infer their original from the current layout or silently overwrite the rolling backup. Preserve the backup separately when restoring it.
+- Tester also reported the mounted installer could not be ejected. Detect a read-only installer/translocated copy before starting the controller; show a simple prompt to install into Applications and quit. The installed copy can run independently of the mounted image.
+- 133 automated checks passed: 31 core, 98 regression, 4 installer-policy checks. The updated scenario and physical installation still need independent beta retest.
+- Keep existing transaction conflict/recovery and Mission Control safety checks. No claim that macOS provides distinct physical Docks per desktop.
+
+## 2.0.13 — Mission Control transition-safety candidate
+- On macOS 27, read only Dock and WindowManager system overlay geometry; a spaces-strip or full overview pauses automatic refresh. Calibrated on the development Mac; older Dock-managed overlays use a conservative fallback. No screen capture or new permission.
+- Wait 650 ms on Apple Silicon or 1 s on Intel for the final desktop, using a generation token to cancel stale prepared requests. Recheck the overview and actual selected desktop before commit and restart.
+- If a transition begins after the preference write but before Dock restart, restore the original preference array without restarting. On recovery failures retain the journal. Explicit manual requests are not cancelled by unrelated profile edits; real Space/overlay changes still defer them.
+- Added 25 synthetic overlay, cooldown, cancellation, rollback, recovery and resumption checks; 117 checks pass in total. Retains v2.0.12 native login option and preferred v2.0.10 restart policy when safe. Remaining sub-millisecond check-to-restart gap is not an atomic OS guarantee; validate rapid swipes on real Macs.
+
 ## 2.0.12 — Preferred switching + Launch at Login
 - Restored v2.0.10 switching behavior at user request; v2.0.11 is preserved as an alternate rollback build.
 - Added opt-in native macOS login item via SMAppService.mainApp; reflects system status, pending approval and errors; no registration on startup.
 - Added 13 mocked checks. The known Dock restart/Space animation race remains a visual test requirement.
 
 
-Versions prior to 2.0.12 describe local development milestones. 2.0.12 is prepared as an experimental public prerelease, not a stable release.
+Versions prior to 2.0.14 describe development milestones. 2.0.14 is an experimental public prerelease, not a stable release.
 
 ## 2.0.11 — Intel switching stability experiment (superseded in v2.0.12)
 

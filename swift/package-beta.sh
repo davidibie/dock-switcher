@@ -10,7 +10,7 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/Documentation"
 ditto "$APP" "$STAGE/Dock Switcher Swift.app"
 cp "Start Here.html" "$STAGE/"
-cp README.md CHANGELOG.md BENCHMARKS.md TESTING.md "$STAGE/Documentation/"
+cp README.md CHANGELOG.md BENCHMARKS.md TESTING.md KNOWN-ISSUES.md "$STAGE/Documentation/"
 cp -R "$APP/Contents/Resources/ThirdParty" "$STAGE/Documentation/ThirdParty"
 ZIP="$PWD/dist/$NAME.zip"
 ditto -c -k --sequesterRsrc "$STAGE" "$ZIP"

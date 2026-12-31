@@ -1,6 +1,15 @@
+# v2.0.14 public beta verification
+
+31 core + 98 regression + 4 installer-policy checks = **133 passing automated checks**. The production DockCore and Controller are tested using simulated preference changes/restarts, injected Space and overlay states, and the bundled dockutil on isolated temporary plists. Four installer-policy checks execute against the exact production policy. The exact release DMG mounted read-only; the policy rejected launching from it, and the app and bundled helper passed strict signature and dual-architecture verification. SHA-256: `742012dd1c186ae2a3864737173795891cb472cc33abb4adad768f4d7e8665a0`. No tester identity or personal Dock data is included. The scenario of returning to an unassigned desktop, immutable original, explicit restoration, older installation pause, backup preservation and corrupt-baseline refusal all passed. Actual Mac return-to-original, installer alert, and disk-image eject behavior still need an independent human beta retest.
+
+# v2.0.13 Mission Control candidate
+
+System overlay metadata observed on the development Mac: ordinary desktop had Dock background window only; opening Mission Control exposed a WindowManager spaces strip before its full-screen overview; both cleared after exit. No window titles/content recorded. Automated synthetic checks exercise overlay detection, debounce, mid-staging cancellation, post-write restoration without restart, and final target resumption. Release gate: **31 core + 86 regression = 117 checks passed, zero failures**. Twenty-five new checks exercise the calibrated heuristics, transaction cancellation, and explicit recovery behavior. Both app and helper are universal and signature-verified; exact DMG and ZIP checks passed. Physical rapid-swipe visual regression and legacy Intel/older macOS validation remain pending.
+
+## Prior v2.0.12 evidence
 # v2.0.12 verification
 
-Based on archived v2.0.10. This is an experimental prerelease; not a stable build. Native login control is opt-in; system state is read from ServiceManagement. Login registration, logout/login and visual behavior require real installed-Mac testing; automated login tests use a mock and do not modify actual login items.
+Based on archived v2.0.10. Native login control is opt-in; system state is read from ServiceManagement. Login registration, logout/login and visual behavior require real installed-Mac testing; automated login tests use a mock and do not modify actual login items.
 
 ## Historical v2.0.10 verification
 # Dock Switcher Swift v2.0.10 release-candidate verification
@@ -38,7 +47,7 @@ All warm measurements were cache hits. The numbers reflect preparation, not end-
 
 Test the exact v2.0.10 installer and visual behavior on Apple Silicon, Intel, older compatible macOS, multiple displays and sleep/wake/reboot. Confirm the persistent auto-switch toggle, menu/editor focus, switching across mapped/unmapped/fullscreen desktops and recovery UI. The app is not notarized; install only copies from trusted original distribution, never disable Gatekeeper or bypass a malware/damaged warning.
 
-Historical stable-release gate: do not claim stable compatibility until hardware/visual feedback is assessed. An explicitly labeled experimental prerelease may be used to collect it. Version 2.0.9 is archived for rollback, and existing user profiles are preserved.
+The previous v2.0.10 candidate was held pending hardware/visual feedback. The newer v2.0.14 is an experimental prerelease, not a stable compatibility claim. Version 2.0.9 is archived for rollback, and existing user profiles are preserved.
 
 ## Build results
 - 31 core checks + 61 regression checks = 92 passed; zero failures.
