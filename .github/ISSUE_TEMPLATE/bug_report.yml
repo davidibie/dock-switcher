@@ -1,0 +1,50 @@
+name: Bug report / compatibility test
+description: Report a reproducible problem or document a physical beta verification.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use only sample profiles in screenshots. Do not include private file paths, account names, or personal Dock layouts. If the app reports damage or malware, stop and report the warning.
+  - type: input
+    id: version
+    attributes:
+      label: Dock Switcher version
+      placeholder: v2.0.14-beta
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: macOS version and Mac architecture
+      placeholder: macOS 15.8.5, Intel Core i5
+    validations:
+      required: true
+  - type: input
+    id: displays
+    attributes:
+      label: Displays, Spaces and auto-switch settings
+      placeholder: Two monitors, separate Spaces on, auto-switch enabled
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce or verify
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior or current verification status
+      description: Distinguish observed results from tests still pending.
+    validations:
+      required: true
+  - type: textarea
+    id: recovery
+    attributes:
+      label: Recovery, logs or non-sensitive screenshots (optional)
