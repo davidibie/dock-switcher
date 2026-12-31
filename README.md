@@ -10,6 +10,8 @@ A native SwiftUI menu-bar utility for macOS that switches your pinned Dock apps 
 
 ## Demo
 
+[**Watch the full 59-second demonstration (MP4)**](docs/Dock-Switcher-Full-Demo.mp4)
+
 The native profile editor lets you manage pinned apps, select layouts, and assign a profile to a desktop.
 
 <p align="center">
@@ -69,7 +71,6 @@ The v2.0.14 release passed 133 local automated checks (31 core, 98 regression, 4
 
 - Complete independent real-Mac regression and upgrade/recovery testing.
 - Improve reliability and clarity of first launch and auto-switch transitions.
-- Publish the full native demonstration.
 - Sign and notarize a stable public installer.
 
 ## License
