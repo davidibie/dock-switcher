@@ -34,7 +34,9 @@ jobs:
           app="dist/Dock Switcher Swift.app"
           codesign --verify --deep --strict "$app"
           for binary in "$app/Contents/MacOS/DockSwitcher" "$app/Contents/Helpers/dockutil"; do
-            lipo -verify_arch arm64 x86_64 "$binary"
+            archs="$(lipo -archs "$binary")"
+            echo "$binary: $archs"
+            [[ " $archs " == *" arm64 "* && " $archs " == *" x86_64 "* ]] || { echo "Missing universal architecture"; exit 1; }
           done
       - name: Run regression and installer-policy checks
         run: |
