@@ -18,7 +18,18 @@ Requires macOS 13 or newer. The universal app includes Intel and Apple Silicon b
 4. Open the menu-bar icon. Confirm **Save Current Dock as Original…** before switching. If upgrading, inspect **Restore Previous Dock…** first and confirm the intended baseline.
 5. Select or create a profile, edit pinned apps in **Manage profiles**, and bind a desktop. Enable **Auto-switch with Spaces** only if desired.
 
-The beta is ad-hoc signed and not notarized. If macOS reports the app is damaged or contains malware, stop. See [installation and testing](swift/TESTING.md).
+### First launch
+
+The beta is ad-hoc signed, not notarized. Download only from the official release, compare its SHA-256 checksum with the release notes, and verify the installed app's signature before attempting launch:
+
+```bash
+shasum -a 256 ~/Downloads/Dock-Switcher-Swift-2.0.14-universal.dmg
+codesign --verify --deep --strict "/Applications/Dock Switcher Swift.app"
+```
+
+If macOS only reports an unidentified developer or that Apple cannot verify the app, read [Apple's current guidance](https://support.apple.com/en-us/102445). On macOS versions that offer it, a user who trusts and has verified the download can opt in via Privacy & Security. Do not bypass warnings that explicitly say the app is damaged, will damage the computer, or contains malware. Stop and report the exact warning instead. Do not remove quarantine attributes or disable Gatekeeper. An alternative is to review and [build the source locally](swift/README.md).
+
+See [installation and testing](swift/TESTING.md).
 
 ## Features
 
